@@ -34,6 +34,9 @@ jobs:
           node test/supabase.test.mjs
 
       - uses: actions/configure-pages@v5
+        with:
+          # включает GitHub Pages автоматически при первом запуске
+          enablement: true
 
       - uses: actions/upload-pages-artifact@v3
         with:

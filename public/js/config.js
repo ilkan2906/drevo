@@ -6,7 +6,9 @@
      Project URL      → supabaseUrl
      anon public key  → supabaseAnonKey
    Пока поля пустые, сайт работает в локальном режиме (данные в браузере). */
+// Публикуемый ключ Supabase (безопасно держать в коде: доступ ограничивает RLS).
+// Подходит и новый ключ sb_publishable_..., и старый anon (JWT).
 window.DREVO_CONFIG = {
   supabaseUrl: '',
-  supabaseAnonKey: ''
+  supabaseAnonKey: 'sb_publishable_eiE606HR4D_zixf-h5eZPA_085QPqPt'
 };

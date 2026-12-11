@@ -99,15 +99,18 @@
   /* ── Низкий уровень ─────────────────────────────────────────── */
 
   async function rawPost(path, body, token) {
+    // с новыми ключами sb_publishable_... Authorization передаётся только для пользователя
+    const headers = {
+      apikey: ANON,
+      'Content-Type': 'application/json'
+    };
+    if (token && token !== ANON) headers.Authorization = 'Bearer ' + token;
+
     let response;
     try {
       response = await fetch(BASE + path, {
         method: 'POST',
-        headers: {
-          apikey: ANON,
-          Authorization: 'Bearer ' + (token || ANON),
-          'Content-Type': 'application/json'
-        },
+        headers: headers,
         body: JSON.stringify(body || {})
       });
     } catch (e) {
@@ -157,13 +160,11 @@
 
     let response;
     try {
+      const headers = { apikey: ANON, 'Content-Type': 'application/json' };
+      if (session && session.access_token) headers.Authorization = 'Bearer ' + session.access_token;
       response = await fetch(BASE + path, {
         method: options.method || 'GET',
-        headers: {
-          apikey: ANON,
-          Authorization: 'Bearer ' + (session && session.access_token ? session.access_token : ANON),
-          'Content-Type': 'application/json'
-        },
+        headers: headers,
         body: options.body === undefined ? undefined : JSON.stringify(options.body)
       });
     } catch (e) {
