@@ -437,6 +437,25 @@
       for (const spouseId of person.spouses || []) {
         if (spouseId === person.id) {
           add('self-spouse', 'error', 'Человек указан супругом самому себе: ' + name, [person.id]);
+          continue;
+        }
+        const spouse = byId.get(spouseId);
+        if (!spouse) {
+          add('broken-link', 'error', 'Связь с несуществующим супругом: ' + name, [person.id]);
+          continue;
+        }
+        // супруг оказался родителем или ребёнком
+        if ((person.parents || []).indexOf(spouseId) !== -1) {
+          add('spouse-is-parent', 'error', 'Супруг(а) указан(а) родителем: ' + nameOf(spouse) + ' → ' + name, [
+            spouse.id,
+            person.id
+          ]);
+        }
+        if ((spouse.parents || []).indexOf(person.id) !== -1) {
+          add('spouse-is-child', 'error', 'Супруг(а) указан(а) ребёнком: ' + name + ' → ' + nameOf(spouse), [
+            person.id,
+            spouse.id
+          ]);
         }
       }
     }

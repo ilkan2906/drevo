@@ -77,7 +77,13 @@
     rail: $('#rail'),
     viewPanel: $('#viewPanel'),
     viewTitle: $('#viewTitle'),
-    viewBody: $('#viewBody')
+    viewBody: $('#viewBody'),
+
+    treeFilters: $('#treeFilters'),
+    treeSurname: $('#treeSurname'),
+    treeBranch: $('#treeBranch'),
+    treeReset: $('#treeReset'),
+    treeCount: $('#treeCount')
   };
 
   const state = {
@@ -101,7 +107,8 @@
     invite: null,
 
     section: 'tree',
-    people: { query: '', filter: 'all', sort: 'name' }
+    people: { query: '', filter: 'all', sort: 'name' },
+    treeFilter: { status: 'all', surname: '', branchId: null }
   };
 
   /* ── Утилиты ─────────────────────────────────────────────────── */
@@ -277,7 +284,7 @@
 
   function render(options) {
     options = options || {};
-    state.tree = TreeLayout.compute(state.family);
+    state.tree = TreeLayout.compute({ persons: visiblePersons() });
     const bounds = state.tree.bounds;
 
     els.world.style.width = bounds.width + 'px';
@@ -294,6 +301,7 @@
     renderLinks();
     renderNodes();
     updateStats();
+    updateTreeFilters();
     applySelectionStyles();
     updateEmptyState();
 
@@ -369,10 +377,128 @@
 
   function updateStats() {
     const people = state.family.persons.length;
-    const generations = new Set(state.tree.nodes.map((n) => n.row)).size;
+    const generations = people
+      ? Math.max.apply(null, Array.from(I.generations(state.family.persons).values())) + 1
+      : 0;
     els.stats.textContent =
       people + ' ' + plural(people, 'человек', 'человека', 'человек') + ' · ' +
       generations + ' ' + plural(generations, 'поколение', 'поколения', 'поколений');
+  }
+
+  /* ── Фильтры на самом дереве ─────────────────────────────────── */
+
+  function branchIds(rootId) {
+    const byId = new Map(state.family.persons.map((p) => [p.id, p]));
+    const set = new Set([rootId]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const person of byId.values()) {
+        const related = [];
+        for (const parentId of person.parents || []) related.push(parentId);
+        for (const raw of person.spouses || []) {
+          const id = typeof raw === 'string' ? raw : raw && raw.id;
+          if (id) related.push(id);
+        }
+        if (set.has(person.id)) {
+          for (const id of related) {
+            if (byId.has(id) && !set.has(id)) {
+              set.add(id);
+              changed = true;
+            }
+          }
+        }
+        if (related.some((id) => set.has(id)) && !set.has(person.id)) {
+          set.add(person.id);
+          changed = true;
+        }
+      }
+    }
+    return set;
+  }
+
+  const normalizeSurname = (value) =>
+    String(value || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[ая]$/, '');
+
+  function visiblePersons() {
+    const filter = state.treeFilter;
+    let persons = state.family.persons;
+    if (filter.status === 'alive') persons = persons.filter((p) => I.isAlive(p));
+    else if (filter.status === 'dead') persons = persons.filter((p) => !I.isAlive(p));
+    if (filter.surname) {
+      // «Смирнов» и «Смирнова» — одна фамилия
+      const target = normalizeSurname(filter.surname);
+      persons = persons.filter((p) => normalizeSurname(p.last) === target);
+    }
+    if (filter.branchId) {
+      const ids = branchIds(filter.branchId);
+      persons = persons.filter((p) => ids.has(p.id));
+    }
+    return persons;
+  }
+
+  function treeFilterActive() {
+    const filter = state.treeFilter;
+    return filter.status !== 'all' || !!filter.surname || !!filter.branchId;
+  }
+
+  function updateTreeFilters() {
+    const persons = state.family.persons;
+    els.treeFilters.hidden = persons.length === 0;
+
+    const surnames = I.topCounts(
+      persons.map((p) => (p.last || '').trim()),
+      50
+    )
+      .filter((item) => item.name)
+      .map((item) => item.name);
+
+    // одна фамилия в мужской и женской форме — один пункт списка
+    const groups = new Map();
+    for (const surname of surnames) {
+      const key = normalizeSurname(surname);
+      const group = groups.get(key) || { key: key, forms: [], count: 0 };
+      group.forms.push(surname);
+      groups.set(key, group);
+    }
+    for (const person of persons) {
+      const group = groups.get(normalizeSurname(person.last));
+      if (group) group.count += 1;
+    }
+
+    const currentKey = normalizeSurname(state.treeFilter.surname);
+    if (state.treeFilter.surname && !groups.has(currentKey)) state.treeFilter.surname = '';
+
+    els.treeSurname.innerHTML =
+      '<option value="">Все фамилии</option>' +
+      Array.from(groups.values())
+        .sort((a, b) => b.count - a.count || a.forms[0].localeCompare(b.forms[0], 'ru'))
+        .map((group) => {
+          const label = group.forms.length > 1 ? group.forms.slice(0, 2).join(' / ') : group.forms[0];
+          return (
+            '<option value="' + attr(group.key) + '"' +
+            (group.key === currentKey ? ' selected' : '') + '>' + attr(label) + ' (' + group.count + ')</option>'
+          );
+        })
+        .join('');
+
+    for (const chip of els.treeFilters.querySelectorAll('[data-tree-filter]')) {
+      chip.classList.toggle('is-active', chip.dataset.treeFilter === state.treeFilter.status);
+    }
+
+    const branchPerson = state.treeFilter.branchId ? personById(state.treeFilter.branchId) : null;
+    els.treeBranch.hidden = !state.selectedId && !branchPerson;
+    els.treeBranch.classList.toggle('is-active', !!branchPerson);
+    els.treeBranch.textContent = branchPerson ? 'Ветка: ' + nameOf(branchPerson) : 'Только ветка';
+
+    const active = treeFilterActive();
+    els.treeReset.hidden = !active;
+    els.treeCount.textContent = active
+      ? 'показано ' + visiblePersons().length + ' из ' + persons.length
+      : '';
   }
 
   function renderTreeSwitcher() {
@@ -481,6 +607,7 @@
     renderPanel();
     renderLinks();
     applySelectionStyles();
+    updateTreeFilters();
     ensureVisible(id);
   }
 
@@ -1463,6 +1590,7 @@
       state.members = data.members || [];
       state.selectedId = null;
       state.history = [];
+      state.treeFilter = { status: 'all', surname: '', branchId: null };
       dirty = false;
       closePanel();
       try {
@@ -1901,6 +2029,32 @@
       if (!event.target.closest('.account-menu') && !event.target.closest('#btnAccount')) {
         els.accountMenu.hidden = true;
       }
+    });
+
+    /* фильтры дерева */
+    els.treeFilters.addEventListener('click', (event) => {
+      const statusChip = event.target.closest('[data-tree-filter]');
+      if (statusChip) {
+        state.treeFilter.status = statusChip.dataset.treeFilter;
+        render({ fit: true });
+        return;
+      }
+      if (event.target.closest('#treeBranch')) {
+        if (!state.selectedId) return;
+        state.treeFilter.branchId =
+          state.treeFilter.branchId === state.selectedId ? null : state.selectedId;
+        render({ fit: true });
+        return;
+      }
+      if (event.target.closest('#treeReset')) {
+        state.treeFilter = { status: 'all', surname: '', branchId: null };
+        render({ fit: true });
+      }
+    });
+
+    els.treeSurname.addEventListener('change', () => {
+      state.treeFilter.surname = els.treeSurname.value;
+      render({ fit: true });
     });
 
     /* разделы: люди, статистика, календарь, проверка, деревья */

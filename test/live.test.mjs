@@ -45,16 +45,11 @@ if (!BASE || !ANON) {
 console.log('Проект:', BASE);
 
 async function call(pathname, { method = 'GET', body, token, headers = {} } = {}) {
+  const base = { apikey: ANON, 'Content-Type': 'application/json' };
+  if (token) base.Authorization = 'Bearer ' + token;
   const response = await fetch(BASE + pathname, {
     method,
-    headers: Object.assign(
-      {
-        apikey: ANON,
-        Authorization: 'Bearer ' + (token || ANON),
-        'Content-Type': 'application/json'
-      },
-      headers
-    ),
+    headers: Object.assign(base, headers),
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   const text = await response.text();
@@ -73,14 +68,18 @@ const rpc = (name, args, token) =>
 const stamp = Date.now().toString(36);
 
 async function signUp(label) {
-  const email = 'test-' + label + '-' + stamp + '@example.com';
+  // example.com Supabase отвергает как невалидный домен
+  const email = 'drevo.test.' + stamp + '.' + label + '@gmail.com';
   const password = 'parol12345';
   const result = await call('/auth/v1/signup', {
     method: 'POST',
     body: { email, password, data: { name: 'Тест ' + label } }
   });
   if (!result.data || !result.data.access_token) {
-    console.log('  !! регистрация не вернула токен:', JSON.stringify(result.data).slice(0, 200));
+    console.log('  !! регистрация без токена:', JSON.stringify(result.data).slice(0, 200));
+    if (result.data && result.data.id) {
+      console.log('  !! пользователь создан, но сессии нет → включено подтверждение почты');
+    }
     return null;
   }
   return { email, password, token: result.data.access_token, id: result.data.user.id };
@@ -261,5 +260,5 @@ const afterDelete = await call('/rest/v1/trees?id=eq.' + treeId + '&select=id', 
 check('удалённое древо не читается', (afterDelete.data || []).length === 0, afterDelete.data);
 
 console.log('\nПроверок пройдено: ' + passed + (failed ? ', провалено: ' + failed : ''));
-console.log('Тестовые аккаунты остались в Auth: test-*-' + stamp + '@example.com (удалите в Supabase → Authentication)');
+console.log('Тестовые аккаунты остались в Auth: drevo.test.' + stamp + '.*@gmail.com (удалите в Supabase → Authentication)');
 process.exit(failed ? 1 : 0);

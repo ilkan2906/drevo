@@ -77,6 +77,18 @@
       <div class="nodes" id="nodes"></div>
     </div>
 
+    <div class="tree-filters" id="treeFilters" hidden>
+      <button type="button" class="chip is-active" data-tree-filter="all">Все</button>
+      <button type="button" class="chip" data-tree-filter="alive">Живые</button>
+      <button type="button" class="chip" data-tree-filter="dead">Умершие</button>
+      <select class="view__select tree-filters__surname" id="treeSurname" aria-label="Фамилия">
+        <option value="">Все фамилии</option>
+      </select>
+      <button type="button" class="chip" id="treeBranch" hidden>Только ветка</button>
+      <button type="button" class="chip chip--muted" id="treeReset" hidden>Сбросить</button>
+      <span class="tree-filters__count" id="treeCount"></span>
+    </div>
+
     <div class="zoombar">
       <button class="icon-btn" data-zoom="in" title="Приблизить" aria-label="Приблизить">＋</button>
       <button class="icon-btn" data-zoom="out" title="Отдалить" aria-label="Отдалить">−</button>
