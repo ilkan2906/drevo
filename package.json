@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Семейное древо: Supabase (Postgres + Auth + RLS) и статика на Cloudflare Pages.",
   "scripts": {
-    "test": "node test/layout.test.mjs && node test/dom.test.mjs && node test/supabase.test.mjs",
+    "test": "node test/layout.test.mjs && node test/insights.test.mjs && node test/dom.test.mjs && node test/supabase.test.mjs",
     "test:sql": "node test/sql-local.test.mjs",
     "test:legacy": "node legacy-d1/test/api.test.mjs",
     "dev": "node tools/dev-server.mjs",

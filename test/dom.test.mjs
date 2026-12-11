@@ -28,12 +28,14 @@ const grab = (source, re, group = 1) =>
 /* ── Разметка ──────────────────────────────────────────────── */
 
 const htmlIds = grab(html, /\bid="([^"]+)"/g);
+// id, которые создаются динамически внутри разделов
+const dynamicIds = new Set(['peopleSearch', 'peopleSort']);
 const usedIds = new Set([
   ...grab(app, /\$\('#([\w-]+)'\)/g),
   ...grab(app, /getElementById\('([\w-]+)'\)/g),
   ...grab(api, /\$\('#([\w-]+)'\)/g)
 ]);
-const missingIds = [...usedIds].filter((id) => !htmlIds.has(id));
+const missingIds = [...usedIds].filter((id) => !htmlIds.has(id) && !dynamicIds.has(id));
 check('все $(#id) из кода есть в разметке', missingIds.length === 0, missingIds);
 
 const dupIds = [...htmlIds].filter(
@@ -53,8 +55,8 @@ check('CSS подключён', localRefs.includes('css/styles.css'));
 
 const scripts = [...grab(html, /<script src="([^"]+)"/g)];
 check(
-  'порядок скриптов: данные -> раскладка -> конфиг -> api -> приложение',
-  scripts.join(',') === 'js/demo-data.js,js/layout.js,js/config.js,js/api.js,js/app.js',
+  'порядок скриптов: данные -> раскладка -> аналитика -> конфиг -> api -> приложение',
+  scripts.join(',') === 'js/demo-data.js,js/layout.js,js/insights.js,js/config.js,js/api.js,js/app.js',
   scripts.join(',')
 );
 
@@ -84,7 +86,18 @@ const keyClasses = [
   'invite',
   'save-status',
   'empty-state',
-  'is-info'
+  'is-info',
+  'rail',
+  'view__body',
+  'table__row',
+  'stat-card',
+  'bar__fill',
+  'cal-month',
+  'cal-item',
+  'issue--error',
+  'tree-row',
+  'field__row',
+  'field--check'
 ];
 const missingClasses = keyClasses.filter((c) => css.indexOf('.' + c) === -1);
 check('ключевые классы описаны в CSS', missingClasses.length === 0, missingClasses);

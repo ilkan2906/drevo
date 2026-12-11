@@ -62,6 +62,15 @@
 </header>
 
 <main class="layout">
+  <nav class="rail" id="rail" aria-label="Разделы">
+    <button class="rail__btn is-active" data-view="tree" title="Древо" aria-label="Древо">🌳<span>Древо</span></button>
+    <button class="rail__btn" data-view="people" title="Люди" aria-label="Люди">👤<span>Люди</span></button>
+    <button class="rail__btn" data-view="stats" title="Статистика" aria-label="Статистика">📊<span>Статистика</span></button>
+    <button class="rail__btn" data-view="calendar" title="Календарь" aria-label="Календарь">📅<span>Календарь</span></button>
+    <button class="rail__btn" data-view="check" title="Проверка древа" aria-label="Проверка древа">✅<span>Проверка</span></button>
+    <button class="rail__btn" data-view="trees" title="Мои деревья" aria-label="Мои деревья">🗂<span>Деревья</span></button>
+  </nav>
+
   <section class="canvas" id="canvas">
     <div class="world" id="world">
       <svg class="links" id="links" aria-hidden="true"></svg>
@@ -84,6 +93,14 @@
         <button type="button" class="btn" id="btnEmptyDemo">Загрузить пример семьи</button>
       </div>
     </div>
+  </section>
+
+  <section class="view" id="viewPanel" hidden>
+    <div class="view__head">
+      <h2 class="view__title" id="viewTitle">Люди</h2>
+      <button class="icon-btn" id="viewClose" aria-label="Вернуться к древу">×</button>
+    </div>
+    <div class="view__body" id="viewBody"></div>
   </section>
 
   <aside class="panel" id="panel" hidden aria-label="Карточка человека">
@@ -123,15 +140,35 @@
       </label>
       <label class="field">
         <span>Дата рождения</span>
-        <input name="birth" placeholder="12.03.1901" autocomplete="off" maxlength="60">
+        <div class="field__row">
+          <input name="birth" placeholder="12.03.1901" autocomplete="off" maxlength="60">
+          <select name="birthPrecision" aria-label="Точность даты рождения" title="Точность даты рождения">
+            <option value="exact">точно</option>
+            <option value="about">≈ около</option>
+            <option value="before">до</option>
+            <option value="after">после</option>
+          </select>
+        </div>
       </label>
       <label class="field">
         <span>Место рождения</span>
         <input name="birthPlace" autocomplete="off" maxlength="200">
       </label>
+      <label class="field field--check field--wide">
+        <input type="checkbox" name="alive" id="personAlive" checked>
+        <span>Жив(а) — дата смерти неизвестна</span>
+      </label>
       <label class="field">
         <span>Дата смерти</span>
-        <input name="death" placeholder="пусто, если жив" autocomplete="off" maxlength="60">
+        <div class="field__row">
+          <input name="death" placeholder="02.11.1962" autocomplete="off" maxlength="60">
+          <select name="deathPrecision" aria-label="Точность даты смерти" title="Точность даты смерти">
+            <option value="exact">точно</option>
+            <option value="about">≈ около</option>
+            <option value="before">до</option>
+            <option value="after">после</option>
+          </select>
+        </div>
       </label>
       <label class="field">
         <span>Место смерти</span>
@@ -228,6 +265,7 @@
 
 <script src="js/demo-data.js"></script>
 <script src="js/layout.js"></script>
+<script src="js/insights.js"></script>
 <script src="js/config.js"></script>
 <script src="js/api.js"></script>
 <script src="js/app.js"></script>

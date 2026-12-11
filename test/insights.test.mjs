@@ -1,0 +1,163 @@
+/* Тесты аналитики древа: даты, люди, статистика, календарь, проверки.
+   node test/insights.test.mjs */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const load = (rel) => new Function(fs.readFileSync(path.join(root, rel), 'utf8'))();
+load('public/js/demo-data.js');
+load('public/js/insights.js');
+
+const { DEMO_FAMILY, DrevoInsights: I } = globalThis;
+
+let failed = 0;
+let passed = 0;
+const check = (name, cond, extra) => {
+  if (cond) {
+    passed++;
+    console.log('  ok   ' + name);
+  } else {
+    failed++;
+    const shown = typeof extra === 'object' ? JSON.stringify(extra) : extra;
+    console.log('  FAIL ' + name + (shown !== undefined ? ' -> ' + shown : ''));
+  }
+};
+
+/* ── Даты ────────────────────────────────────────────────────── */
+
+const d1 = I.parseDate('12.03.1901');
+check('дата дд.мм.гггг разобрана', d1.valid && d1.day === 12 && d1.month === 3 && d1.year === 1901, d1);
+
+const d2 = I.parseDate('1901');
+check('только год разобран', d2.year === 1901 && d2.month === null, d2);
+
+const d3 = I.parseDate('ок. 1898');
+check('приблизительная дата распознана', d3.precision === 'about' && d3.year === 1898, d3);
+
+const d4 = I.parseDate('1901-1905');
+check('диапазон лет разобран', d4.year === 1901 && d4.yearTo === 1905, d4);
+
+const d5 = I.parseDate('03.05.1930');
+check('годы из демо-данных читаются', d5.year === 1930, d5);
+
+check('пустая дата не ломается', I.parseDate('').valid === false && I.parseDate(null).year === null);
+check('мусор в дате не даёт NaN', Number.isNaN(I.parseDate('не знаю').year) === false);
+
+check('точность сохраняется и читается', I.joinPrecision('1901', 'about') === 'ок. 1901', I.joinPrecision('1901', 'about'));
+check(
+  'точность «около» переживает запись-чтение',
+  I.splitPrecision(I.joinPrecision('12.03.1901', 'about')).precision === 'about'
+);
+
+check('надпись с годами рождения и смерти', I.yearsText({ birth: '14.03.1898', death: '02.11.1962' }) === '1898 – 1962');
+check('надпись только с рождением', I.yearsText({ birth: '1987' }) === 'род. 1987');
+check('надпись только со смертью', I.yearsText({ death: '1962' }) === '† 1962');
+check('нет дат — пусто', I.yearsText({}) === '');
+
+check('возраст жизни считается', I.lifespan({ birth: '1900', death: '1975' }) === 75);
+check('живой считается по пустой дате смерти', I.isAlive({ death: '' }) === true && I.isAlive({ death: '1999' }) === false);
+
+/* ── Люди ────────────────────────────────────────────────────── */
+
+const all = I.filterPeople(DEMO_FAMILY.persons, {});
+check('список людей содержит всех', all.length === DEMO_FAMILY.persons.length, all.length);
+check('поиск по фамилии', I.filterPeople(DEMO_FAMILY.persons, { query: 'смирнов' }).length > 0);
+check('поиск по году', I.filterPeople(DEMO_FAMILY.persons, { query: '1955' }).length === 1, I.filterPeople(DEMO_FAMILY.persons, { query: '1955' }).length);
+check('поиск без совпадений', I.filterPeople(DEMO_FAMILY.persons, { query: 'абракадабра' }).length === 0);
+
+const alive = I.filterPeople(DEMO_FAMILY.persons, { filter: 'alive' });
+const dead = I.filterPeople(DEMO_FAMILY.persons, { filter: 'dead' });
+check('фильтр «живые» + «умершие» = все', alive.length + dead.length === DEMO_FAMILY.persons.length, [alive.length, dead.length]);
+check('в демо есть и живые, и умершие', alive.length > 0 && dead.length > 0);
+
+const byName = I.filterPeople(DEMO_FAMILY.persons, { sort: 'name' });
+check('сортировка по имени по алфавиту',
+  byName[0].name.localeCompare(byName[byName.length - 1].name, 'ru') < 0,
+  [byName[0].name, byName[byName.length - 1].name]);
+
+const byBirth = I.filterPeople(DEMO_FAMILY.persons, { sort: 'birth' });
+check('сортировка по году рождения возрастает',
+  byBirth[0].birthYear <= byBirth[byBirth.length - 1].birthYear,
+  [byBirth[0].birthYear, byBirth[byBirth.length - 1].birthYear]);
+
+const noDates = I.filterPeople(DEMO_FAMILY.persons, { filter: 'nodates' });
+check('фильтр «без дат» пуст в демо', noDates.length === 0, noDates.length);
+
+check('поколения посчитаны (5)',
+  Math.max(...I.generations(DEMO_FAMILY.persons).values()) + 1 === 5,
+  Math.max(...I.generations(DEMO_FAMILY.persons).values()) + 1);
+
+check('у людей есть номер поколения', all.every((row) => row.generation >= 1));
+
+/* ── Статистика ──────────────────────────────────────────────── */
+
+const stats = I.computeStats(DEMO_FAMILY.persons, 2026);
+check('всего людей', stats.total === 20, stats.total);
+check('мужчины + женщины = всего', stats.men + stats.women === stats.total, [stats.men, stats.women]);
+check('живые + умершие = всего', stats.alive + stats.dead === stats.total, [stats.alive, stats.dead]);
+check('поколений 5', stats.generations === 5, stats.generations);
+check('самый ранний год — 1898', stats.earliestBirth === 1898, stats.earliestBirth);
+check('самый поздний год — 2015', stats.latestBirth === 2015, stats.latestBirth);
+check('средняя продолжительность жизни посчитана', stats.averageLifespan > 30 && stats.averageLifespan < 110, stats.averageLifespan);
+check('топ фамилий начинается со Смирнов', stats.surnames[0].name === 'Смирнов' || stats.surnames[0].name === 'Смирнова', stats.surnames[0]);
+check('фамилии отсортированы по частоте', stats.surnames.every((s, i) => i === 0 || stats.surnames[i - 1].count >= s.count));
+check('места рождения собраны', stats.places.length > 0 && stats.places[0].name.length > 0, stats.places[0]);
+check('самый старый человек определён', !!stats.oldest && stats.oldest.age > 0, stats.oldest);
+check('без дат никого', stats.withoutDates === 0, stats.withoutDates);
+
+const emptyStats = I.computeStats([]);
+check('статистика пустого древа без ошибок',
+  emptyStats.total === 0 && emptyStats.generations === 0 && emptyStats.averageLifespan === null,
+  emptyStats);
+
+/* ── Календарь ───────────────────────────────────────────────── */
+
+const cal = I.buildCalendar(DEMO_FAMILY.persons, '2026-03-01');
+check('12 месяцев', cal.months.length === 12);
+check('март содержит события', cal.months[2].items.length > 0, cal.months[2].items.length);
+check('внутри месяца сортировка по дням',
+  cal.months[2].items.every((item, i) => i === 0 || (item.day || 99) >= (cal.months[2].items[i - 1].day || 99)));
+check('дни рождения помечены kind=birth',
+  cal.months.flatMap((m) => m.items).filter((i) => i.kind === 'birth').length > 0);
+check('ближайшие 30 дней — не больше 30 дней вперёд',
+  cal.upcoming.every((item) => item.distance >= 0 && item.distance <= 30));
+check('ближайшие отсортированы по близости',
+  cal.upcoming.every((item, i) => i === 0 || cal.upcoming[i - 1].distance <= item.distance));
+
+const calNoDates = I.buildCalendar([{ id: 'x', first: 'Без', last: 'Дат' }], '2026-03-01');
+check('календарь без дат пуст', calNoDates.upcoming.length === 0);
+
+/* ── Проверка древа ──────────────────────────────────────────── */
+
+const clean = I.checkTree(DEMO_FAMILY.persons);
+check('в демо-данных нет ошибок', clean.errors === 0, clean.issues.filter((i) => i.severity === 'error'));
+
+const broken = I.checkTree([
+  { id: 'a', first: 'Отец', last: 'Тест', birth: '1980', death: '1970', parents: [], spouses: ['a'] },
+  { id: 'b', first: 'Сын', last: 'Тест', birth: '1975', parents: ['a'] },
+  { id: 'c', first: '', last: '' }
+]);
+const types = broken.issues.map((i) => i.type);
+check('найдено «смерть раньше рождения»', types.indexOf('death-before-birth') !== -1, types);
+check('найдено «родитель младше ребёнка»', types.indexOf('parent-younger') !== -1, types);
+check('найдена самосвязь супруга', types.indexOf('self-spouse') !== -1, types);
+check('найден человек без дат', types.indexOf('no-dates') !== -1, types);
+check('найден человек без связей', types.indexOf('no-family') !== -1, types);
+check('ошибки идут раньше предупреждений', broken.issues[0].severity === 'error', broken.issues[0].severity);
+check('счётчики заполнены', broken.errors > 0 && broken.warnings > 0, [broken.errors, broken.warnings]);
+
+const duplicates = I.checkTree([
+  { id: 'a', first: 'Иван', last: 'Петров', birth: '1900' },
+  { id: 'b', first: 'Иван', last: 'Петров', birth: '1900' }
+]);
+check('дубликаты найдены', duplicates.issues.some((i) => i.type === 'duplicate'), duplicates.issues.map((i) => i.type));
+
+const future = I.checkTree([{ id: 'f', first: 'Будущий', birth: '2999' }]);
+check('дата из будущего замечена', future.issues.some((i) => i.type === 'future-birth'));
+
+const longLife = I.checkTree([{ id: 'l', first: 'Долгий', birth: '1800', death: '1950' }]);
+check('слишком большой возраст замечен', longLife.issues.some((i) => i.type === 'long-life'));
+
+console.log('\nПроверок пройдено: ' + passed + (failed ? ', провалено: ' + failed : ''));
+process.exit(failed ? 1 : 0);

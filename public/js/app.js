@@ -72,7 +72,12 @@
     nameField: $('#nameField'),
     inviteBanner: $('#inviteBanner'),
 
-    emptyState: $('#emptyState')
+    emptyState: $('#emptyState'),
+
+    rail: $('#rail'),
+    viewPanel: $('#viewPanel'),
+    viewTitle: $('#viewTitle'),
+    viewBody: $('#viewBody')
   };
 
   const state = {
@@ -93,7 +98,10 @@
 
     authTab: 'login',
     inviteToken: null,
-    invite: null
+    invite: null,
+
+    section: 'tree',
+    people: { query: '', filter: 'all', sort: 'name' }
   };
 
   /* ── Утилиты ─────────────────────────────────────────────────── */
@@ -109,23 +117,13 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
 
-  const yearOf = (value) => {
-    if (!value) return null;
-    const m = String(value).match(/(\d{4})/);
-    return m ? parseInt(m[1], 10) : null;
-  };
+  const I = window.DrevoInsights;
 
-  const nameOf = (p) => {
-    if (!p) return '';
-    const base = [p.first, p.last].filter(Boolean).join(' ');
-    return base || 'Без имени';
-  };
+  const yearOf = (value) => I.yearOf(value);
 
-  const initialsOf = (p) => {
-    const a = (p.first || '').trim().charAt(0);
-    const b = (p.last || p.maiden || '').trim().charAt(0);
-    return (a + b).toUpperCase() || '?';
-  };
+  const nameOf = (p) => I.nameOf(p);
+
+  const initialsOf = (p) => I.initials(p);
 
   const initialsFromName = (value) =>
     String(value || '')
@@ -136,14 +134,7 @@
       .map((part) => part.charAt(0).toUpperCase())
       .join('') || '?';
 
-  const yearsOf = (p) => {
-    const b = yearOf(p.birth);
-    const d = yearOf(p.death);
-    if (b && d) return b + ' – ' + d;
-    if (b) return 'род. ' + b;
-    if (d) return '† ' + d;
-    return 'годы неизвестны';
-  };
+  const yearsOf = (p) => I.yearsText(p);
 
   function plural(n, one, few, many) {
     const mod10 = Math.abs(n) % 10;
@@ -154,12 +145,9 @@
   }
 
   const ageOf = (p) => {
-    const b = yearOf(p.birth);
-    if (!b) return '';
-    const d = yearOf(p.death);
-    const end = d || new Date().getFullYear();
-    const age = end - b;
-    return age + ' ' + plural(age, 'год', 'года', 'лет') + (d ? '' : ' (сейчас)');
+    const age = I.ageNow(p);
+    if (age === null) return '';
+    return age + ' ' + plural(age, 'год', 'года', 'лет') + (I.isAlive(p) ? ' (сейчас)' : '');
   };
 
   const personById = (id) => state.family.persons.find((p) => p.id === id) || null;
@@ -310,6 +298,7 @@
     updateEmptyState();
 
     if (state.selectedId) renderPanel();
+    if (state.section && state.section !== 'tree') renderSection();
     if (options.fit) fitView(false);
   }
 
@@ -436,7 +425,8 @@
     const facts =
       fact('Рождение', [p.birth, p.birthPlace].filter(Boolean).join(' · ')) +
       fact('Смерть', [p.death, p.deathPlace].filter(Boolean).join(' · ')) +
-      fact('Возраст', ageOf(p));
+      fact('Возраст', ageOf(p)) +
+      fact('Статус', I.isAlive(p) ? 'жив(а)' : 'умер(ла)');
 
     const actions = canEdit()
       ? '<div class="panel__actions">' +
@@ -602,14 +592,26 @@
       if (!p) return;
       els.dialogTitle.textContent = 'Изменить: ' + nameOf(p);
       els.linkHint.textContent = '';
-      ['first', 'last', 'maiden', 'birth', 'birthPlace', 'death', 'deathPlace', 'bio'].forEach((key) => {
+      ['first', 'last', 'maiden', 'birthPlace', 'deathPlace', 'bio'].forEach((key) => {
         els.form.elements[key].value = p[key] || '';
       });
+      const birth = I.splitPrecision(p.birth);
+      const death = I.splitPrecision(p.death);
+      els.form.elements.birth.value = birth.text;
+      els.form.elements.birthPrecision.value = birth.precision;
+      els.form.elements.death.value = death.text;
+      els.form.elements.deathPrecision.value = death.precision;
+      els.form.elements.alive.checked = I.isAlive(p);
+      syncAliveFields();
       els.form.elements.sex.value = p.sex === 'f' ? 'f' : 'm';
     } else {
       const anchor = context.anchorId ? personById(context.anchorId) : null;
       els.dialogTitle.textContent = KIND_TITLES[context.kind] || 'Новый человек';
       els.form.elements.sex.value = 'm';
+      els.form.elements.birthPrecision.value = 'exact';
+      els.form.elements.deathPrecision.value = 'exact';
+      els.form.elements.alive.checked = true;
+      syncAliveFields();
       if (anchor) {
         els.linkHint.textContent = hintFor(context.kind, anchor);
         if (context.kind === 'child') els.form.elements.last.value = anchor.last || '';
@@ -631,6 +633,16 @@
     }
     if (kind === 'spouse') return 'Супруг(а): ' + name + '.';
     return '';
+  }
+
+  function syncAliveFields() {
+    const alive = els.form.elements.alive.checked;
+    els.form.elements.death.disabled = alive;
+    els.form.elements.deathPrecision.disabled = alive;
+    if (alive) {
+      els.form.elements.death.value = '';
+      els.form.elements.deathPrecision.value = 'exact';
+    }
   }
 
   function closeForm() {
@@ -661,10 +673,12 @@
       last: form.elements.last.value.trim(),
       maiden: form.elements.maiden.value.trim(),
       sex: form.elements.sex.value === 'f' ? 'f' : 'm',
-      birth: form.elements.birth.value.trim(),
+      birth: I.joinPrecision(form.elements.birth.value, form.elements.birthPrecision.value),
       birthPlace: form.elements.birthPlace.value.trim(),
-      death: form.elements.death.value.trim(),
-      deathPlace: form.elements.deathPlace.value.trim(),
+      death: form.elements.alive.checked
+        ? ''
+        : I.joinPrecision(form.elements.death.value, form.elements.deathPrecision.value),
+      deathPlace: form.elements.alive.checked ? '' : form.elements.deathPlace.value.trim(),
       bio: form.elements.bio.value.trim()
     };
 
@@ -810,6 +824,280 @@
     focusPerson(id, Math.max(state.view.k, 0.95));
     hideSearch();
     els.search.value = '';
+  }
+
+  /* ── Разделы: люди, статистика, календарь, проверка, деревья ── */
+
+  const SECTION_TITLES = {
+    tree: 'Древо',
+    people: 'Люди',
+    stats: 'Статистика',
+    calendar: 'Календарь',
+    check: 'Проверка древа',
+    trees: 'Мои деревья'
+  };
+
+  const PEOPLE_FILTERS = [
+    { id: 'all', label: 'Все' },
+    { id: 'alive', label: 'Живые' },
+    { id: 'dead', label: 'Умершие' },
+    { id: 'nodates', label: 'Без дат' }
+  ];
+
+  const PEOPLE_SORTS = [
+    ['name', 'По алфавиту'],
+    ['birth', 'По году рождения'],
+    ['birth-desc', 'Сначала новые'],
+    ['generation', 'По поколениям'],
+    ['children', 'По числу детей']
+  ];
+
+  function openSection(name) {
+    const section = SECTION_TITLES[name] ? name : 'tree';
+    state.section = section;
+    const isTree = section === 'tree';
+    els.canvas.hidden = !isTree;
+    els.viewPanel.hidden = isTree;
+    for (const button of els.rail.querySelectorAll('[data-view]')) {
+      button.classList.toggle('is-active', button.dataset.view === section);
+    }
+    if (isTree) {
+      fitView(false);
+      return;
+    }
+    els.viewTitle.textContent = SECTION_TITLES[section];
+    els.viewBody.scrollTop = 0;
+    renderSection();
+  }
+
+  function renderSection() {
+    if (state.section === 'tree') return;
+    const active = document.activeElement;
+    const restoreSearch = active && active.id === 'peopleSearch';
+    const caret = restoreSearch ? active.selectionStart : 0;
+
+    let html = '';
+    if (state.section === 'people') html = renderPeopleSection();
+    else if (state.section === 'stats') html = renderStatsSection();
+    else if (state.section === 'calendar') html = renderCalendarSection();
+    else if (state.section === 'check') html = renderCheckSection();
+    else if (state.section === 'trees') html = renderTreesSection();
+
+    els.viewBody.innerHTML = html;
+
+    if (restoreSearch) {
+      const input = document.getElementById('peopleSearch');
+      if (input) {
+        input.focus();
+        try {
+          input.setSelectionRange(caret, caret);
+        } catch (e) {
+          /* ignore */
+        }
+      }
+    }
+  }
+
+  function renderPeopleSection() {
+    const persons = state.family.persons;
+    const rows = I.filterPeople(persons, state.people);
+
+    const filters = PEOPLE_FILTERS.map(
+      (filter) =>
+        '<button type="button" class="chip' + (state.people.filter === filter.id ? ' is-active' : '') +
+        '" data-filter="' + filter.id + '">' + filter.label + '</button>'
+    ).join('');
+
+    const sorts = PEOPLE_SORTS.map(
+      (pair) =>
+        '<option value="' + pair[0] + '"' + (state.people.sort === pair[0] ? ' selected' : '') + '>' +
+        pair[1] + '</option>'
+    ).join('');
+
+    const list = rows.length
+      ? rows
+          .map((row) => {
+            const p = row.person;
+            return (
+              '<button type="button" class="table__row' + (p.sex === 'f' ? ' table__row--f' : '') +
+              '" data-person="' + attr(p.id) + '">' +
+                '<span class="table__avatar">' + attr(I.initials(p)) + '</span>' +
+                '<span class="table__name">' + attr(row.name) + '</span>' +
+                '<span class="table__years">' + attr(row.years || '—') + '</span>' +
+                '<span class="table__meta">' + row.generation + ' пок. · ' + row.children + ' дет.</span>' +
+              '</button>'
+            );
+          })
+          .join('')
+      : '<p class="view__hint">Никого не найдено.</p>';
+
+    return (
+      '<div class="view__tools">' +
+        '<input id="peopleSearch" class="view__search" type="search" placeholder="Имя, фамилия, место, год" value="' +
+        attr(state.people.query) + '">' +
+        '<select id="peopleSort" class="view__select" aria-label="Сортировка">' + sorts + '</select>' +
+      '</div>' +
+      '<div class="chips" id="peopleFilters">' + filters + '</div>' +
+      '<p class="view__hint">Найдено ' + rows.length + ' из ' + persons.length + '</p>' +
+      '<div class="table">' + list + '</div>'
+    );
+  }
+
+  function renderStatsSection() {
+    const stats = I.computeStats(state.family.persons);
+    if (!stats.total) {
+      return '<p class="view__hint">Пока нет людей — статистика появится, когда вы добавите первого человека.</p>';
+    }
+
+    const card = (value, label) =>
+      '<div class="stat-card"><div class="stat-card__value">' + attr(value) +
+      '</div><div class="stat-card__label">' + attr(label) + '</div></div>';
+
+    const bars = (items, empty) =>
+      items.length
+        ? '<div class="bars">' +
+          items
+            .map((item) => {
+              const width = Math.max(6, Math.round((item.count / items[0].count) * 100));
+              return (
+                '<div class="bar"><div class="bar__top"><span>' + attr(item.name) +
+                '</span><span class="bar__count">' + item.count + '</span></div>' +
+                '<div class="bar__track"><div class="bar__fill" style="width:' + width + '%"></div></div></div>'
+              );
+            })
+            .join('') +
+          '</div>'
+        : '<p class="view__hint">' + empty + '</p>';
+
+    return (
+      '<div class="stat-grid">' +
+        card(stats.total, 'человек') +
+        card(stats.generations, 'поколений') +
+        card(stats.men, 'мужчин') +
+        card(stats.women, 'женщин') +
+        card(stats.alive, 'живых') +
+        card(stats.dead, 'умерших') +
+        card(stats.earliestBirth || '—', 'самый ранний год') +
+        card(stats.latestBirth || '—', 'самый поздний год') +
+        card(stats.averageLifespan === null ? '—' : stats.averageLifespan, 'средняя жизнь, лет') +
+        card(stats.withoutDates, 'без дат') +
+      '</div>' +
+      '<p class="view__subtitle">Фамилии</p>' + bars(stats.surnames, 'Фамилии не указаны.') +
+      '<p class="view__subtitle">Места рождения</p>' + bars(stats.places, 'Места рождения не указаны.') +
+      (stats.oldest
+        ? '<p class="view__subtitle">Самый старший</p>' +
+          '<p class="view__hint"><button type="button" class="chip" data-person="' + attr(stats.oldest.id) + '">' +
+          attr(stats.oldest.name) + ' — ' + stats.oldest.age + ' лет</button></p>'
+        : '')
+    );
+  }
+
+  function renderCalendarSection() {
+    const calendar = I.buildCalendar(state.family.persons);
+    const hasAny = calendar.months.some((month) => month.items.length);
+    if (!hasAny) {
+      return '<p class="view__hint">В карточках не указаны даты с месяцем и днём — добавьте их, и здесь появится календарь семьи.</p>';
+    }
+
+    const item = (entry, showKind) =>
+      '<button type="button" class="cal-item" data-person="' + attr(entry.id) + '">' +
+        '<span class="cal-item__day">' + (entry.day ? String(entry.day).padStart(2, '0') : '—') + '</span>' +
+        '<span class="cal-item__name">' + attr(entry.name) + '</span>' +
+        (showKind
+          ? '<span class="cal-item__kind">' +
+            (entry.kind === 'birth' ? 'род. ' + (entry.year || '—') : '† ' + (entry.year || '—')) +
+            '</span>'
+          : '<span class="cal-item__kind">' +
+            (entry.kind === 'birth' ? 'день рождения' : 'день памяти') +
+            '</span>') +
+      '</button>';
+
+    const upcoming =
+      '<p class="view__subtitle">Ближайшие 30 дней</p>' +
+      (calendar.upcoming.length
+        ? '<div class="cal-month">' + calendar.upcoming.map((entry) => item(entry, false)).join('') + '</div>'
+        : '<p class="view__hint">В ближайшие 30 дней событий нет.</p>');
+
+    const months = calendar.months
+      .filter((month) => month.items.length)
+      .map(
+        (month) =>
+          '<details class="cal-month"><summary class="cal-month__head">' + month.title +
+          '<span class="cal-month__count">' + month.items.length + '</span></summary>' +
+          month.items.map((entry) => item(entry, true)).join('') +
+          '</details>'
+      )
+      .join('');
+
+    return upcoming + '<p class="view__subtitle">По месяцам</p>' + months;
+  }
+
+  function renderCheckSection() {
+    const report = I.checkTree(state.family.persons);
+    if (!report.issues.length) {
+      return (
+        '<div class="issue issue--info"><span class="issue__badge">ок</span>' +
+        '<span class="issue__text">Проблем не найдено: даты и связи выглядят согласованно.</span></div>'
+      );
+    }
+
+    const labels = { error: 'ошибка', warn: 'проверить', info: 'заметка' };
+    const items = report.issues
+      .map((issue) => {
+        const personId = issue.ids && issue.ids.length ? issue.ids[0] : null;
+        return (
+          '<div class="issue issue--' + issue.severity + '">' +
+            '<span class="issue__badge">' + labels[issue.severity] + '</span>' +
+            '<span class="issue__text">' + attr(issue.message) +
+              (personId
+                ? ' <button type="button" class="issue__link" data-person="' + attr(personId) + '">открыть</button>'
+                : '') +
+            '</span>' +
+          '</div>'
+        );
+      })
+      .join('');
+
+    return (
+      '<div class="chips" style="margin-bottom:10px">' +
+        '<span class="chip chip--muted">ошибок: ' + report.errors + '</span>' +
+        '<span class="chip chip--muted">предупреждений: ' + report.warnings + '</span>' +
+        '<span class="chip chip--muted">заметок: ' + report.notes + '</span>' +
+      '</div>' +
+      items
+    );
+  }
+
+  function renderTreesSection() {
+    if (state.mode !== 'remote') {
+      return (
+        '<p class="view__hint">Сейчас локальный режим: одно древо, данные хранятся в этом браузере.</p>' +
+        '<p class="view__hint">Чтобы вести несколько древ и пускать родных по ссылке, подключите Supabase — ключи вставляются в public/js/config.js.</p>'
+      );
+    }
+    if (!state.trees.length) return '<p class="view__hint">Древ пока нет.</p>';
+
+    return (
+      state.trees
+        .map((tree) => {
+          const current = tree.id === state.treeId;
+          return (
+            '<div class="tree-row">' +
+              '<div class="tree-row__title">' +
+                '<div class="tree-row__name">' + attr(tree.title) + (current ? ' · открыто' : '') + '</div>' +
+                '<div class="tree-row__sub">' + roleLabel(tree.role) + '</div>' +
+              '</div>' +
+              '<div class="tree-row__actions">' +
+                (current
+                  ? '<span class="chip chip--muted">текущее</span>'
+                  : '<button type="button" class="btn" data-open-tree="' + attr(tree.id) + '">Открыть</button>') +
+              '</div>' +
+            '</div>'
+          );
+        })
+        .join('') +
+      '<button type="button" class="btn btn--block" data-new-tree="1">＋ Новое древо</button>'
+    );
   }
 
   /* ── Тема ────────────────────────────────────────────────────── */
@@ -1615,6 +1903,48 @@
       }
     });
 
+    /* разделы: люди, статистика, календарь, проверка, деревья */
+    els.rail.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-view]');
+      if (button) openSection(button.dataset.view);
+    });
+    $('#viewClose').addEventListener('click', () => openSection('tree'));
+
+    els.viewBody.addEventListener('input', (event) => {
+      if (event.target.id !== 'peopleSearch') return;
+      state.people.query = event.target.value;
+      renderSection();
+    });
+
+    els.viewBody.addEventListener('change', (event) => {
+      if (event.target.id !== 'peopleSort') return;
+      state.people.sort = event.target.value;
+      renderSection();
+    });
+
+    els.viewBody.addEventListener('click', (event) => {
+      const filter = event.target.closest('[data-filter]');
+      if (filter) {
+        state.people.filter = filter.dataset.filter;
+        renderSection();
+        return;
+      }
+      const person = event.target.closest('[data-person]');
+      if (person) {
+        openSection('tree');
+        goTo(person.dataset.person);
+        return;
+      }
+      const openTreeButton = event.target.closest('[data-open-tree]');
+      if (openTreeButton) {
+        openTree(openTreeButton.dataset.openTree).then(() => openSection('tree'));
+        return;
+      }
+      if (event.target.closest('[data-new-tree]')) createTree();
+    });
+
+    els.form.elements.alive.addEventListener('change', syncAliveFields);
+
     /* роль (локальный режим) и тема */
     els.roleSelect.addEventListener('change', () => {
       if (state.mode !== 'local') return;
@@ -1657,6 +1987,7 @@
         if (!els.shareModal.hidden) closeShare();
         else if (!els.accountMenu.hidden) els.accountMenu.hidden = true;
         else if (!els.modal.hidden) closeForm();
+        else if (state.section !== 'tree') openSection('tree');
         else if (!els.panel.hidden) select(null);
         return;
       }
