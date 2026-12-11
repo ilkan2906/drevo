@@ -1,0 +1,17 @@
+{
+  "name": "drevo",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Семейное древо: Supabase (Postgres + Auth + RLS) и статика на Cloudflare Pages.",
+  "scripts": {
+    "test": "node test/layout.test.mjs && node test/dom.test.mjs && node test/supabase.test.mjs",
+    "test:sql": "node test/sql-local.test.mjs",
+    "test:legacy": "node legacy-d1/test/api.test.mjs",
+    "dev": "node tools/dev-server.mjs",
+    "deploy": "npx wrangler pages deploy public --project-name=drevo"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}

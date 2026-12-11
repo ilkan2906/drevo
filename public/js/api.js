@@ -1,0 +1,387 @@
+/* Клиент Supabase без библиотек: Auth (GoTrue) + PostgREST + RPC.
+   Чтение идёт напрямую из таблиц под RLS, любые изменения — через функции в базе,
+   поэтому роль пользователя проверяет сервер, а не браузер. */
+(function (global) {
+  'use strict';
+
+  const CONFIG = global.DREVO_CONFIG || {};
+  const BASE = String(CONFIG.supabaseUrl || '').replace(/\/+$/, '');
+  const ANON = String(CONFIG.supabaseAnonKey || '');
+  const SESSION_KEY = 'drevo.session';
+
+  class ApiError extends Error {
+    constructor(status, message, data) {
+      super(message);
+      this.name = 'ApiError';
+      this.status = status;
+      this.data = data || null;
+    }
+  }
+
+  const ready = () => Boolean(BASE && ANON);
+
+  /* ── Сессия ─────────────────────────────────────────────────── */
+
+  function readSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeSession(session) {
+    try {
+      if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch (e) {
+      /* приватный режим */
+    }
+  }
+
+  function sessionFromToken(data) {
+    if (!data || !data.access_token) return null;
+    const session = {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token || null,
+      expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+      user: data.user || null
+    };
+    writeSession(session);
+    return session;
+  }
+
+  function toUser(user) {
+    if (!user) return null;
+    const meta = user.user_metadata || {};
+    return { id: user.id, email: user.email || '', name: meta.name || '' };
+  }
+
+  /* ── Ошибки ─────────────────────────────────────────────────── */
+
+  const AUTH_MESSAGES = [
+    [/invalid login credentials/i, 'Неверная почта или пароль'],
+    [/email not confirmed/i, 'Почта не подтверждена — проверьте письмо и войдите'],
+    [/user already registered|already been registered/i, 'Эта почта уже зарегистрирована — войдите в аккаунт'],
+    [/password should be at least (\d+)/i, 'Пароль должен быть не короче 8 символов'],
+    [/invalid email|unable to validate email/i, 'Укажите корректный e-mail'],
+    [/for security purposes.*after (\d+)/i, 'Слишком много попыток — подождите немного'],
+    [/signups not allowed|signup is disabled/i, 'Регистрация в проекте отключена'],
+    [/email address.*invalid/i, 'Укажите корректный e-mail']
+  ];
+
+  function authError(status, data) {
+    const raw =
+      (data && (data.msg || data.message || data.error_description || data.error)) ||
+      (status === 429 ? 'Слишком много попыток — подождите немного' : 'Не удалось войти');
+    for (const pair of AUTH_MESSAGES) {
+      const match = pair[0].exec(String(raw));
+      if (match) {
+        return new ApiError(/already registered/i.test(raw) ? 409 : status, pair[1], data);
+      }
+    }
+    if (status === 401) return new ApiError(401, 'Неверная почта или пароль', data);
+    return new ApiError(status, String(raw), data);
+  }
+
+  function restError(status, data) {
+    const code = data && data.code;
+    const message =
+      (data && (data.message || data.details)) || 'Ошибка сервера (' + status + ')';
+    // RLS-отказ PostgREST иногда отдаёт 401/400 с кодом 42501
+    if (code === '42501' && status !== 403) return new ApiError(403, message, data);
+    if (status === 409) return new ApiError(409, message, data);
+    if (status === 401) return new ApiError(401, 'Нужно войти в аккаунт', data);
+    return new ApiError(status, message, data);
+  }
+
+  /* ── Низкий уровень ─────────────────────────────────────────── */
+
+  async function rawPost(path, body, token) {
+    let response;
+    try {
+      response = await fetch(BASE + path, {
+        method: 'POST',
+        headers: {
+          apikey: ANON,
+          Authorization: 'Bearer ' + (token || ANON),
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(body || {})
+      });
+    } catch (e) {
+      throw new ApiError(0, 'Нет связи с сервером');
+    }
+    const text = await response.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch (e) {
+      data = null;
+    }
+    return { response, data };
+  }
+
+  let refreshing = null;
+
+  async function refresh() {
+    const session = readSession();
+    if (!session || !session.refresh_token) return null;
+    if (!refreshing) {
+      refreshing = rawPost('/auth/v1/token?grant_type=refresh_token', {
+        refresh_token: session.refresh_token
+      })
+        .then(({ response, data }) => {
+          if (!response.ok || !data || !data.access_token) {
+            writeSession(null);
+            return null;
+          }
+          return sessionFromToken(data) || null;
+        })
+        .catch(() => null)
+        .finally(() => {
+          refreshing = null;
+        });
+    }
+    return refreshing;
+  }
+
+  /** Запрос к PostgREST/GoTrue с авторизацией и однократным обновлением токена. */
+  async function request(path, options, retry) {
+    options = options || {};
+    let session = readSession();
+    if (session && session.expires_at && session.expires_at - 30000 < Date.now()) {
+      session = (await refresh()) || readSession();
+    }
+
+    let response;
+    try {
+      response = await fetch(BASE + path, {
+        method: options.method || 'GET',
+        headers: {
+          apikey: ANON,
+          Authorization: 'Bearer ' + (session && session.access_token ? session.access_token : ANON),
+          'Content-Type': 'application/json'
+        },
+        body: options.body === undefined ? undefined : JSON.stringify(options.body)
+      });
+    } catch (e) {
+      throw new ApiError(0, 'Нет связи с сервером');
+    }
+
+    const text = await response.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch (e) {
+      data = null;
+    }
+
+    if (!response.ok) {
+      if (response.status === 401 && retry !== false && session && session.refresh_token) {
+        const next = await refresh();
+        if (next) return request(path, options, false);
+      }
+      throw restError(response.status, data);
+    }
+
+    return data;
+  }
+
+  const rpc = (name, args) =>
+    request('/rest/v1/rpc/' + name, { method: 'POST', body: args || {} });
+
+  const rpcAll = (name, args) => rpc(name, args);
+
+  /* ── Аккаунт ────────────────────────────────────────────────── */
+
+  async function me() {
+    const session = readSession();
+    if (!session || !session.access_token) throw new ApiError(401, 'Нужно войти в аккаунт');
+    let user = session.user;
+    if (!user) {
+      user = await request('/auth/v1/user');
+      writeSession(Object.assign({}, session, { user: user }));
+    }
+    const trees = await rpc('my_trees');
+    return { user: toUser(user), trees: trees || [] };
+  }
+
+  async function register(email, password, name) {
+    const { response, data } = await rawPost('/auth/v1/signup', {
+      email: email,
+      password: password,
+      data: name ? { name: name } : {}
+    });
+    if (!response.ok) throw authError(response.status, data);
+
+    const token = data && data.access_token ? data : data && data.session;
+    if (!token || !token.access_token) {
+      // в проекте включено подтверждение почты
+      return { needsConfirmation: true, user: { email: email, name: name }, trees: [] };
+    }
+    sessionFromToken(token);
+    return me();
+  }
+
+  async function login(email, password) {
+    const { response, data } = await rawPost('/auth/v1/token?grant_type=password', {
+      email: email,
+      password: password
+    });
+    if (!response.ok) throw authError(response.status, data);
+    sessionFromToken(data);
+    return me();
+  }
+
+  async function logout() {
+    const session = readSession();
+    writeSession(null);
+    if (!session || !session.access_token) return;
+    try {
+      await fetch(BASE + '/auth/v1/logout', {
+        method: 'POST',
+        headers: { apikey: ANON, Authorization: 'Bearer ' + session.access_token }
+      });
+    } catch (e) {
+      /* всё равно выходим локально */
+    }
+  }
+
+  /* ── Древо ──────────────────────────────────────────────────── */
+
+  function personsFromRows(rows, relations) {
+    const map = new Map();
+    for (const row of rows || []) {
+      map.set(row.id, {
+        id: row.id,
+        first: row.first || '',
+        last: row.last || '',
+        maiden: row.maiden || '',
+        sex: row.sex === 'f' ? 'f' : 'm',
+        birth: row.birth || '',
+        birthPlace: row.birth_place || '',
+        death: row.death || '',
+        deathPlace: row.death_place || '',
+        bio: row.bio || '',
+        parents: [],
+        spouses: []
+      });
+    }
+    for (const rel of relations || []) {
+      const person = map.get(rel.person_id);
+      if (!person || !map.has(rel.relative_id)) continue;
+      const list = rel.kind === 'parent' ? person.parents : person.spouses;
+      if (list.indexOf(rel.relative_id) === -1) list.push(rel.relative_id);
+    }
+    return Array.from(map.values());
+  }
+
+  async function getTree(id) {
+    const treeId = encodeURIComponent(id);
+    const [rows, persons, relations, members] = await Promise.all([
+      request('/rest/v1/trees?id=eq.' + treeId + '&select=id,title,version,owner_id'),
+      request('/rest/v1/persons?tree_id=eq.' + treeId + '&select=*&order=position.asc'),
+      request('/rest/v1/relations?tree_id=eq.' + treeId + '&select=person_id,relative_id,kind'),
+      rpc('tree_members_list', { p_tree: id })
+    ]);
+
+    const tree = (rows || [])[0];
+    if (!tree) throw new ApiError(404, 'Древо не найдено или нет доступа');
+
+    const mine = (await rpc('my_trees')) || [];
+    const own = mine.filter((t) => t.id === tree.id)[0];
+    const role = own ? own.role : 'viewer';
+
+    return {
+      tree: { id: tree.id, title: tree.title, version: tree.version, ownerId: tree.owner_id, role: role },
+      members: members || [],
+      persons: personsFromRows(persons, relations)
+    };
+  }
+
+  async function saveTree(id, version, persons) {
+    const next = await rpc('save_tree_content', {
+      p_tree: id,
+      p_version: version,
+      p_persons: persons
+    });
+    return { ok: true, version: Number(next) };
+  }
+
+  async function createTree(title) {
+    const id = await rpc('create_tree', { p_title: title || 'Семейное древо' });
+    const trees = (await rpc('my_trees')) || [];
+    return {
+      tree: { id: id, title: title || 'Семейное древо', role: 'owner' },
+      trees: trees
+    };
+  }
+
+  async function renameTree(id, title) {
+    const saved = await rpc('rename_tree', { p_tree: id, p_title: title });
+    return { ok: true, title: saved };
+  }
+
+  async function deleteTree(id) {
+    await rpc('delete_tree', { p_tree: id });
+    return { ok: true };
+  }
+
+  /* ── Участники ──────────────────────────────────────────────── */
+
+  async function members(id) {
+    const list = await rpc('tree_members_list', { p_tree: id });
+    return { members: list || [] };
+  }
+
+  async function setMemberRole(id, userId, role) {
+    return rpc('member_set_role', { p_tree: id, p_user: userId, p_role: role });
+  }
+
+  async function removeMember(id, userId) {
+    return rpc('member_remove', { p_tree: id, p_user: userId });
+  }
+
+  /* ── Приглашения ────────────────────────────────────────────── */
+
+  async function createInvite(id, role) {
+    const result = await rpc('create_invite', { p_tree: id, p_role: role });
+    // ссылка не привязана к типу хостинга: /древо/?invite=<токен>
+    const base = new URL('.', location.href).href;
+    return Object.assign({}, result, {
+      url: base + '?invite=' + encodeURIComponent(result.token)
+    });
+  }
+
+  async function inviteInfo(token) {
+    const info = await rpc('invite_info', { p_token: token });
+    if (!info) throw new ApiError(404, 'Приглашение не найдено или отозвано');
+    return info;
+  }
+
+  async function acceptInvite(token) {
+    return rpc('accept_invite', { p_token: token });
+  }
+
+  global.DrevoApi = {
+    ApiError: ApiError,
+    ready: ready,
+    me: me,
+    register: register,
+    login: login,
+    logout: logout,
+    getTree: getTree,
+    saveTree: saveTree,
+    createTree: createTree,
+    renameTree: renameTree,
+    deleteTree: deleteTree,
+    members: members,
+    setMemberRole: setMemberRole,
+    removeMember: removeMember,
+    createInvite: createInvite,
+    inviteInfo: inviteInfo,
+    acceptInvite: acceptInvite
+  };
+})(window);

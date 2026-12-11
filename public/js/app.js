@@ -1,0 +1,1782 @@
+/* Логика приложения: дерево, карточки, роли, синхронизация с сервером.
+   Два режима:
+     local  — файл открыт с диска или сервер недоступен: данные в localStorage;
+     remote — вход в аккаунт, роли приходят с сервера, правки сохраняются в D1. */
+(function () {
+  'use strict';
+
+  const STORE_KEY = 'drevo.prototype.v1';
+  const THEME_KEY = 'drevo.theme';
+  const LAST_TREE_KEY = 'drevo.lastTree';
+  const MAX_HISTORY = 40;
+  const MIN_SCALE = 0.18;
+  const MAX_SCALE = 2.2;
+
+  const ROLE_LABELS = {
+    owner: 'Владелец',
+    editor: 'Редактор',
+    viewer: 'Только просмотр'
+  };
+
+  const $ = (sel) => document.querySelector(sel);
+
+  const els = {
+    canvas: $('#canvas'),
+    world: $('#world'),
+    links: $('#links'),
+    nodes: $('#nodes'),
+    panel: $('#panel'),
+    panelBody: $('#panelBody'),
+    panelTitle: $('#panelTitle'),
+    search: $('#search'),
+    searchResults: $('#searchResults'),
+    roleSelect: $('#roleSelect'),
+    roleBox: $('#roleBox'),
+    roleBadge: $('#roleBadge'),
+    stats: $('#stats'),
+    title: $('#treeTitle'),
+    modal: $('#modal'),
+    form: $('#personForm'),
+    dialogTitle: $('#dialogTitle'),
+    linkHint: $('#linkHint'),
+    formError: $('#formError'),
+    importFile: $('#importFile'),
+    toast: $('#toast'),
+
+    treeSwitcher: $('#treeSwitcher'),
+    treeSelect: $('#treeSelect'),
+    saveStatus: $('#saveStatus'),
+    btnShare: $('#btnShare'),
+    btnAccount: $('#btnAccount'),
+    accountMenu: $('#accountMenu'),
+    accountAvatar: $('#accountAvatar'),
+    accountName: $('#accountName'),
+    accountEmail: $('#accountEmail'),
+
+    shareModal: $('#shareModal'),
+    membersList: $('#membersList'),
+    shareHint: $('#shareHint'),
+    inviteBox: $('#inviteBox'),
+    inviteRole: $('#inviteRole'),
+    inviteLink: $('#inviteLink'),
+    inviteUrl: $('#inviteUrl'),
+
+    authScreen: $('#authScreen'),
+    authForm: $('#authForm'),
+    authTitle: $('#authTitle'),
+    authSub: $('#authSub'),
+    authError: $('#authError'),
+    authSubmit: $('#authSubmit'),
+    authSwitch: $('#authSwitch'),
+    authSwitchText: $('#authSwitchText'),
+    nameField: $('#nameField'),
+    inviteBanner: $('#inviteBanner'),
+
+    emptyState: $('#emptyState')
+  };
+
+  const state = {
+    mode: 'local',
+    role: 'editor',
+    family: null,
+    selectedId: null,
+    view: { x: 0, y: 0, k: 1 },
+    tree: null,
+    ctx: null,
+    history: [],
+
+    user: null,
+    trees: [],
+    members: [],
+    treeId: null,
+    version: 1,
+
+    authTab: 'login',
+    inviteToken: null,
+    invite: null
+  };
+
+  /* ── Утилиты ─────────────────────────────────────────────────── */
+
+  const clone = (obj) => JSON.parse(JSON.stringify(obj));
+  const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+  const unique = (list) => Array.from(new Set(list.filter(Boolean)));
+
+  const attr = (value) =>
+    String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const yearOf = (value) => {
+    if (!value) return null;
+    const m = String(value).match(/(\d{4})/);
+    return m ? parseInt(m[1], 10) : null;
+  };
+
+  const nameOf = (p) => {
+    if (!p) return '';
+    const base = [p.first, p.last].filter(Boolean).join(' ');
+    return base || 'Без имени';
+  };
+
+  const initialsOf = (p) => {
+    const a = (p.first || '').trim().charAt(0);
+    const b = (p.last || p.maiden || '').trim().charAt(0);
+    return (a + b).toUpperCase() || '?';
+  };
+
+  const initialsFromName = (value) =>
+    String(value || '')
+      .trim()
+      .split(/[\s@._-]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part.charAt(0).toUpperCase())
+      .join('') || '?';
+
+  const yearsOf = (p) => {
+    const b = yearOf(p.birth);
+    const d = yearOf(p.death);
+    if (b && d) return b + ' – ' + d;
+    if (b) return 'род. ' + b;
+    if (d) return '† ' + d;
+    return 'годы неизвестны';
+  };
+
+  function plural(n, one, few, many) {
+    const mod10 = Math.abs(n) % 10;
+    const mod100 = Math.abs(n) % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+    return many;
+  }
+
+  const ageOf = (p) => {
+    const b = yearOf(p.birth);
+    if (!b) return '';
+    const d = yearOf(p.death);
+    const end = d || new Date().getFullYear();
+    const age = end - b;
+    return age + ' ' + plural(age, 'год', 'года', 'лет') + (d ? '' : ' (сейчас)');
+  };
+
+  const personById = (id) => state.family.persons.find((p) => p.id === id) || null;
+
+  const spouseIdsOf = (p) =>
+    (p.spouses || []).map((s) => (typeof s === 'string' ? s : s && s.id)).filter(Boolean);
+
+  const childrenOf = (id) => state.family.persons.filter((p) => (p.parents || []).includes(id));
+
+  const siblingsOf = (p) => {
+    const parents = p.parents || [];
+    if (!parents.length) return [];
+    return state.family.persons.filter(
+      (other) => other.id !== p.id && (other.parents || []).some((id) => parents.includes(id))
+    );
+  };
+
+  const nodeOf = (id) => (state.tree ? state.tree.nodes.find((n) => n.id === id) : null);
+
+  const canEdit = () => state.role === 'owner' || state.role === 'editor';
+
+  function toast(message) {
+    els.toast.textContent = message;
+    els.toast.classList.add('is-visible');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => els.toast.classList.remove('is-visible'), 3200);
+  }
+
+  /* ── Сохранение (local и remote) ─────────────────────────────── */
+
+  function save() {
+    if (state.mode === 'local') {
+      saveLocal();
+      return;
+    }
+    scheduleRemoteSave();
+  }
+
+  function saveLocal() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({ family: state.family, role: state.role }));
+    } catch (e) {
+      /* приватный режим или переполнение — для демо не критично */
+    }
+  }
+
+  function loadLocal() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      if (!data || !data.family || !Array.isArray(data.family.persons)) return null;
+      return data;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function pushHistory() {
+    state.history.push(JSON.stringify(state.family));
+    if (state.history.length > MAX_HISTORY) state.history.shift();
+  }
+
+  function undo() {
+    if (!canEdit()) {
+      toast('Режим «Только просмотр»: изменения недоступны');
+      return;
+    }
+    const snapshot = state.history.pop();
+    if (!snapshot) {
+      toast('Отменять нечего');
+      return;
+    }
+    state.family = JSON.parse(snapshot);
+    if (state.selectedId && !personById(state.selectedId)) state.selectedId = null;
+    save();
+    render();
+    toast('Действие отменено');
+  }
+
+  /* ── Режим и роль ────────────────────────────────────────────── */
+
+  function applyMode() {
+    const remote = state.mode === 'remote';
+    els.treeSwitcher.hidden = !remote;
+    els.roleBox.hidden = remote;
+    els.roleBadge.hidden = !remote;
+    els.btnShare.hidden = !remote;
+    els.btnAccount.hidden = !remote;
+    els.saveStatus.hidden = !remote;
+    els.title.classList.toggle('brand__title--link', remote && state.role === 'owner');
+    document.body.classList.toggle('is-remote', remote);
+    applyRole();
+  }
+
+  function applyRole() {
+    const editable = canEdit();
+    document.body.classList.toggle('is-viewer', !editable);
+    els.roleSelect.value = state.role === 'viewer' ? 'viewer' : 'editor';
+    els.roleBadge.textContent = ROLE_LABELS[state.role] || 'Редактор';
+    els.roleBadge.dataset.role = state.role;
+    els.title.classList.toggle('brand__title--link', state.mode === 'remote' && state.role === 'owner');
+    // импорт и «пример семьи» меняют данные — зрителю они не нужны
+    document.getElementById('btnImport').hidden = !editable;
+    document.getElementById('btnReset').hidden = !editable;
+    updateEmptyState();
+    if (state.selectedId) renderPanel();
+  }
+
+  function updateEmptyState() {
+    const empty = state.family && state.family.persons.length === 0;
+    els.emptyState.hidden = !empty;
+    if (!empty) return;
+    const canAdd = canEdit();
+    els.emptyState.querySelector('.empty-state__text').textContent = canAdd
+      ? 'Добавьте первого человека — себя или самого старшего родственника.'
+      : 'Древо пока пустое. Владелец ещё не добавил людей — зайдите позже.';
+    document.getElementById('btnEmptyAdd').hidden = !canAdd;
+    document.getElementById('btnEmptyDemo').hidden = !canAdd;
+  }
+
+  function roleLabel(role) {
+    return ROLE_LABELS[role] || role;
+  }
+
+  /* ── Рендер ──────────────────────────────────────────────────── */
+
+  function render(options) {
+    options = options || {};
+    state.tree = TreeLayout.compute(state.family);
+    const bounds = state.tree.bounds;
+
+    els.world.style.width = bounds.width + 'px';
+    els.world.style.height = bounds.height + 'px';
+    els.nodes.style.width = bounds.width + 'px';
+    els.nodes.style.height = bounds.height + 'px';
+    els.links.setAttribute('width', bounds.width);
+    els.links.setAttribute('height', bounds.height);
+    els.links.setAttribute('viewBox', '0 0 ' + bounds.width + ' ' + bounds.height);
+
+    els.title.textContent = state.family.title || 'Семейное древо';
+    document.title = (state.family.title || 'Семейное древо') + ' — Древо семьи';
+
+    renderLinks();
+    renderNodes();
+    updateStats();
+    applySelectionStyles();
+    updateEmptyState();
+
+    if (state.selectedId) renderPanel();
+    if (options.fit) fitView(false);
+  }
+
+  function renderLinks() {
+    const selected = state.selectedId;
+    const parts = [];
+    for (const link of state.tree.links) {
+      const active = selected && link.ids.indexOf(selected) !== -1;
+      if (link.type === 'spouse-mark') {
+        parts.push(
+          '<circle class="link__ring' + (active ? ' is-active' : '') + '" cx="' + link.x +
+          '" cy="' + link.y + '" r="3.6"/>'
+        );
+        continue;
+      }
+      const cls =
+        'link' + (link.type === 'spouse' ? ' link--spouse' : '') + (active ? ' is-active' : '');
+      parts.push('<path class="' + cls + '" d="' + link.d + '"/>');
+    }
+    els.links.innerHTML = parts.join('');
+  }
+
+  function renderNodes() {
+    const parts = [];
+    for (const node of state.tree.nodes) {
+      const p = node.person;
+      const cls = 'node' + (p.sex === 'f' ? ' node--f' : '');
+      parts.push(
+        '<div class="' + cls + '" data-id="' + attr(p.id) + '" tabindex="0" role="button"' +
+          ' aria-label="' + attr(nameOf(p)) + '"' +
+          ' style="left:' + node.x + 'px;top:' + node.y + 'px;width:' + node.w + 'px;height:' + node.h + 'px">' +
+          '<span class="node__quick">' +
+            '<button type="button" data-act="add-parent" title="Добавить родителя">↑</button>' +
+            '<button type="button" data-act="add-spouse" title="Добавить супруга">⚭</button>' +
+            '<button type="button" data-act="add-child" title="Добавить ребёнка">↓</button>' +
+          '</span>' +
+          '<span class="node__avatar">' + attr(initialsOf(p)) + '</span>' +
+          '<span class="node__text">' +
+            '<span class="node__name">' + attr(nameOf(p)) + '</span>' +
+            '<span class="node__years">' + attr(yearsOf(p)) + '</span>' +
+          '</span>' +
+        '</div>'
+      );
+    }
+    els.nodes.innerHTML = parts.join('');
+  }
+
+  function relatedIds(id) {
+    const p = personById(id);
+    const set = new Set();
+    if (!p) return set;
+    (p.parents || []).forEach((x) => set.add(x));
+    spouseIdsOf(p).forEach((x) => set.add(x));
+    childrenOf(id).forEach((c) => set.add(c.id));
+    return set;
+  }
+
+  function applySelectionStyles() {
+    const selected = state.selectedId;
+    const related = selected ? relatedIds(selected) : new Set();
+    for (const card of els.nodes.children) {
+      const id = card.dataset.id;
+      card.classList.toggle('is-selected', id === selected);
+      card.classList.toggle('is-related', !!selected && related.has(id));
+      card.classList.toggle('is-dim', !!selected && id !== selected && !related.has(id));
+    }
+  }
+
+  function updateStats() {
+    const people = state.family.persons.length;
+    const generations = new Set(state.tree.nodes.map((n) => n.row)).size;
+    els.stats.textContent =
+      people + ' ' + plural(people, 'человек', 'человека', 'человек') + ' · ' +
+      generations + ' ' + plural(generations, 'поколение', 'поколения', 'поколений');
+  }
+
+  function renderTreeSwitcher() {
+    if (state.mode !== 'remote') return;
+    const options = state.trees.map(
+      (t) => '<option value="' + attr(t.id) + '">' + attr(t.title) + '</option>'
+    );
+    options.push('<option value="__new">＋ Новое древо</option>');
+    els.treeSelect.innerHTML = options.join('');
+    if (state.treeId) els.treeSelect.value = state.treeId;
+  }
+
+  function renderAccount() {
+    if (!state.user) return;
+    const display = state.user.name || state.user.email;
+    els.accountAvatar.textContent = initialsFromName(display);
+    els.accountName.textContent = state.user.name || 'Без имени';
+    els.accountEmail.textContent = state.user.email;
+  }
+
+  /* ── Карточка человека (панель) ──────────────────────────────── */
+
+  function fact(label, value) {
+    if (!value) return '';
+    return '<dt>' + attr(label) + '</dt><dd>' + attr(value) + '</dd>';
+  }
+
+  function chipList(list) {
+    if (!list.length) return '<span class="chip chip--muted">нет данных</span>';
+    return list
+      .map(
+        (p) =>
+          '<button type="button" class="chip" data-goto="' + attr(p.id) + '">' +
+          attr(nameOf(p)) + '</button>'
+      )
+      .join('');
+  }
+
+  function renderPanel() {
+    const p = personById(state.selectedId);
+    if (!p) {
+      closePanel();
+      return;
+    }
+    const parents = (p.parents || []).map(personById).filter(Boolean);
+    const spouses = spouseIdsOf(p).map(personById).filter(Boolean);
+    const children = childrenOf(p.id);
+    const siblings = siblingsOf(p);
+
+    const facts =
+      fact('Рождение', [p.birth, p.birthPlace].filter(Boolean).join(' · ')) +
+      fact('Смерть', [p.death, p.deathPlace].filter(Boolean).join(' · ')) +
+      fact('Возраст', ageOf(p));
+
+    const actions = canEdit()
+      ? '<div class="panel__actions">' +
+          '<button type="button" class="btn btn--block" data-act="edit">Редактировать</button>' +
+          '<button type="button" class="btn" data-act="add-parent">＋ Родителя</button>' +
+          '<button type="button" class="btn" data-act="add-spouse">＋ Супруга</button>' +
+          '<button type="button" class="btn" data-act="add-child">＋ Ребёнка</button>' +
+          '<button type="button" class="btn btn--danger btn--block" data-act="delete">Удалить человека</button>' +
+        '</div>'
+      : '<p class="viewer-note">' +
+        (state.mode === 'remote'
+          ? 'Вам выдан доступ «Только просмотр»: можно листать древо и открывать карточки, но не менять их. Права выдаёт владелец древа.'
+          : 'Режим «Только просмотр»: вы можете листать дерево и открывать карточки, но не можете добавлять или изменять людей.') +
+        '</p>';
+
+    els.panel.hidden = false;
+    els.panelTitle.textContent = nameOf(p);
+    els.panelBody.innerHTML =
+      '<div class="person-head">' +
+        '<div class="person-head__avatar' + (p.sex === 'f' ? ' person-head__avatar--f' : '') + '">' +
+          attr(initialsOf(p)) +
+        '</div>' +
+        '<div>' +
+          '<h3 class="person-head__name">' + attr(nameOf(p)) + '</h3>' +
+          (p.maiden ? '<p class="person-head__maiden">дев. ' + attr(p.maiden) + '</p>' : '') +
+        '</div>' +
+      '</div>' +
+      (facts ? '<dl class="facts">' + facts + '</dl>' : '') +
+      (p.bio ? '<p class="section-title">О человеке</p><p class="bio">' + attr(p.bio) + '</p>' : '') +
+      '<p class="section-title">Родители</p><div class="chips">' + chipList(parents) + '</div>' +
+      '<p class="section-title">Супруги</p><div class="chips">' + chipList(spouses) + '</div>' +
+      '<p class="section-title">Дети</p><div class="chips">' + chipList(children) + '</div>' +
+      '<p class="section-title">Братья и сёстры</p><div class="chips">' + chipList(siblings) + '</div>' +
+      actions;
+
+    applySelectionStyles();
+  }
+
+  function closePanel() {
+    els.panel.hidden = true;
+    els.panelBody.innerHTML = '';
+  }
+
+  function select(id) {
+    state.selectedId = id;
+    if (!id) {
+      closePanel();
+      applySelectionStyles();
+      renderLinks();
+      return;
+    }
+    renderPanel();
+    renderLinks();
+    applySelectionStyles();
+    ensureVisible(id);
+  }
+
+  /* ── Вид: зум, панорама, анимация ────────────────────────────── */
+
+  let animId = 0;
+
+  function applyView() {
+    const v = state.view;
+    els.world.style.transform = 'translate(' + v.x + 'px, ' + v.y + 'px) scale(' + v.k + ')';
+  }
+
+  function animateView(target) {
+    cancelAnimationFrame(animId);
+    const start = { x: state.view.x, y: state.view.y, k: state.view.k };
+    const t0 = performance.now();
+    const duration = 280;
+    const step = (t) => {
+      const progress = Math.min(1, (t - t0) / duration);
+      const e = 1 - Math.pow(1 - progress, 3);
+      state.view.x = start.x + (target.x - start.x) * e;
+      state.view.y = start.y + (target.y - start.y) * e;
+      state.view.k = start.k + (target.k - start.k) * e;
+      applyView();
+      if (progress < 1) animId = requestAnimationFrame(step);
+    };
+    animId = requestAnimationFrame(step);
+  }
+
+  function fitView(animate) {
+    const b = state.tree.bounds;
+    const w = els.canvas.clientWidth;
+    const h = els.canvas.clientHeight;
+    const pad = 56;
+    const k = clamp(Math.min((w - pad) / b.width, (h - pad) / b.height), MIN_SCALE, 1);
+    const target = { k: k, x: (w - b.width * k) / 2, y: (h - b.height * k) / 2 };
+    if (animate === false) {
+      state.view = target;
+      applyView();
+    } else {
+      animateView(target);
+    }
+  }
+
+  function focusPerson(id, scale) {
+    const node = nodeOf(id);
+    if (!node) return;
+    const w = els.canvas.clientWidth;
+    const h = els.canvas.clientHeight;
+    const k = clamp(scale || Math.max(state.view.k, 0.9), MIN_SCALE, MAX_SCALE);
+    animateView({
+      k: k,
+      x: w / 2 - (node.x + node.w / 2) * k,
+      y: h / 2 - (node.y + node.h / 2) * k
+    });
+  }
+
+  function ensureVisible(id) {
+    const node = nodeOf(id);
+    if (!node) return;
+    const v = state.view;
+    const sx = v.x + (node.x + node.w / 2) * v.k;
+    const sy = v.y + (node.y + node.h / 2) * v.k;
+    const w = els.canvas.clientWidth;
+    const h = els.canvas.clientHeight;
+    const margin = 90;
+    if (sx < margin || sx > w - margin || sy < margin || sy > h - margin) {
+      animateView({
+        k: v.k,
+        x: w / 2 - (node.x + node.w / 2) * v.k,
+        y: h / 2 - (node.y + node.h / 2) * v.k
+      });
+    }
+  }
+
+  function zoomAt(factor, originX, originY) {
+    const v = state.view;
+    const w = els.canvas.clientWidth;
+    const h = els.canvas.clientHeight;
+    const mx = originX == null ? w / 2 : originX;
+    const my = originY == null ? h / 2 : originY;
+    const k = clamp(v.k * factor, MIN_SCALE, MAX_SCALE);
+    const ratio = k / v.k;
+    v.x = mx - (mx - v.x) * ratio;
+    v.y = my - (my - v.y) * ratio;
+    v.k = k;
+    applyView();
+  }
+
+  /* ── Создание и редактирование ───────────────────────────────── */
+
+  const KIND_TITLES = {
+    parent: 'Новый родитель',
+    child: 'Новый ребёнок',
+    spouse: 'Новый супруг(а)'
+  };
+
+  function openForm(context) {
+    if (!canEdit()) {
+      toast('Режим «Только просмотр»: изменения недоступны');
+      return;
+    }
+    state.ctx = context;
+    els.formError.hidden = true;
+    els.form.reset();
+
+    if (context.mode === 'edit') {
+      const p = personById(context.personId);
+      if (!p) return;
+      els.dialogTitle.textContent = 'Изменить: ' + nameOf(p);
+      els.linkHint.textContent = '';
+      ['first', 'last', 'maiden', 'birth', 'birthPlace', 'death', 'deathPlace', 'bio'].forEach((key) => {
+        els.form.elements[key].value = p[key] || '';
+      });
+      els.form.elements.sex.value = p.sex === 'f' ? 'f' : 'm';
+    } else {
+      const anchor = context.anchorId ? personById(context.anchorId) : null;
+      els.dialogTitle.textContent = KIND_TITLES[context.kind] || 'Новый человек';
+      els.form.elements.sex.value = 'm';
+      if (anchor) {
+        els.linkHint.textContent = hintFor(context.kind, anchor);
+        if (context.kind === 'child') els.form.elements.last.value = anchor.last || '';
+      } else {
+        els.linkHint.textContent = 'Человек будет добавлен в дерево отдельной веткой.';
+      }
+    }
+
+    els.modal.hidden = false;
+    requestAnimationFrame(() => els.form.elements.first.focus());
+  }
+
+  function hintFor(kind, anchor) {
+    const name = nameOf(anchor);
+    const spouse = spouseIdsOf(anchor).map(personById).filter(Boolean)[0];
+    if (kind === 'parent') return 'Будет добавлен(а) как родитель: ' + name + '.';
+    if (kind === 'child') {
+      return spouse ? 'Родители: ' + name + ' и ' + nameOf(spouse) + '.' : 'Родитель: ' + name + '.';
+    }
+    if (kind === 'spouse') return 'Супруг(а): ' + name + '.';
+    return '';
+  }
+
+  function closeForm() {
+    els.modal.hidden = true;
+    state.ctx = null;
+  }
+
+  function onFormSubmit(event) {
+    event.preventDefault();
+    if (!canEdit()) {
+      closeForm();
+      toast('Режим «Только просмотр»: изменения недоступны');
+      return;
+    }
+    const form = els.form;
+    const first = form.elements.first.value.trim();
+    if (!first) {
+      els.formError.textContent = 'Укажите хотя бы имя.';
+      els.formError.hidden = false;
+      form.elements.first.setAttribute('aria-invalid', 'true');
+      form.elements.first.focus();
+      return;
+    }
+    form.elements.first.removeAttribute('aria-invalid');
+
+    const data = {
+      first: first,
+      last: form.elements.last.value.trim(),
+      maiden: form.elements.maiden.value.trim(),
+      sex: form.elements.sex.value === 'f' ? 'f' : 'm',
+      birth: form.elements.birth.value.trim(),
+      birthPlace: form.elements.birthPlace.value.trim(),
+      death: form.elements.death.value.trim(),
+      deathPlace: form.elements.deathPlace.value.trim(),
+      bio: form.elements.bio.value.trim()
+    };
+
+    pushHistory();
+
+    if (state.ctx && state.ctx.mode === 'edit') {
+      const person = personById(state.ctx.personId);
+      if (person) {
+        Object.assign(person, data);
+        save();
+        render();
+        select(person.id);
+        toast('Данные сохранены');
+      }
+      closeForm();
+      return;
+    }
+
+    const person = Object.assign(
+      {
+        id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+        parents: [],
+        spouses: []
+      },
+      data
+    );
+    state.family.persons.push(person);
+
+    if (state.ctx && state.ctx.kind && state.ctx.anchorId) {
+      linkNewPerson(person, state.ctx.kind, state.ctx.anchorId);
+    }
+
+    save();
+    render();
+    closeForm();
+    select(person.id);
+    toast(nameOf(person) + ' добавлен(а) в дерево');
+  }
+
+  function linkNewPerson(person, kind, anchorId) {
+    const anchor = personById(anchorId);
+    if (!anchor) return;
+
+    if (kind === 'parent') {
+      person.parents = unique((person.parents || []).concat([anchor.id]));
+      const existing = (anchor.parents || []).filter((id) => id !== person.id);
+      if (existing.length === 1) {
+        const other = personById(existing[0]);
+        if (other) {
+          person.spouses = unique((person.spouses || []).concat([other.id]));
+          other.spouses = unique((other.spouses || []).concat([person.id]));
+        }
+      }
+    } else if (kind === 'child') {
+      const parentsList = [anchor.id];
+      const spouse = spouseIdsOf(anchor).map(personById).filter(Boolean)[0];
+      if (spouse) parentsList.push(spouse.id);
+      person.parents = unique((person.parents || []).concat(parentsList));
+    } else if (kind === 'spouse') {
+      person.spouses = unique((person.spouses || []).concat([anchor.id]));
+      anchor.spouses = unique((anchor.spouses || []).concat([person.id]));
+    }
+  }
+
+  function deletePerson(id) {
+    if (!canEdit()) {
+      toast('Режим «Только просмотр»: изменения недоступны');
+      return;
+    }
+    const person = personById(id);
+    if (!person) return;
+    const children = childrenOf(id);
+
+    let question = 'Удалить «' + nameOf(person) + '» из дерева?';
+    if (children.length) {
+      question +=
+        '\n\nУ него(неё) ' + children.length + ' ' +
+        plural(children.length, 'ребёнок', 'ребёнка', 'детей') +
+        ' — связи с ними будут удалены, сами люди останутся.';
+    }
+    if (!window.confirm(question)) return;
+
+    pushHistory();
+    state.family.persons = state.family.persons.filter((p) => p.id !== id);
+    for (const other of state.family.persons) {
+      other.parents = (other.parents || []).filter((pid) => pid !== id);
+      other.spouses = (other.spouses || []).filter(
+        (sid) => (typeof sid === 'string' ? sid : sid && sid.id) !== id
+      );
+    }
+    state.selectedId = null;
+    closePanel();
+    save();
+    render();
+    toast('Человек удалён. Ctrl+Z — отменить');
+  }
+
+  /* ── Поиск ───────────────────────────────────────────────────── */
+
+  function runSearch(query) {
+    const q = query.trim().toLowerCase();
+    if (!q) {
+      hideSearch();
+      return;
+    }
+    const words = q.split(/\s+/);
+    const matches = state.family.persons.filter((p) => {
+      const haystack = [p.first, p.last, p.maiden, p.birth, p.death, p.birthPlace, p.deathPlace, p.bio]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return words.every((w) => haystack.indexOf(w) !== -1);
+    });
+
+    if (!matches.length) {
+      els.searchResults.innerHTML = '<p class="search__empty">Никого не найдено</p>';
+      els.searchResults.hidden = false;
+      return;
+    }
+
+    els.searchResults.innerHTML = matches
+      .slice(0, 8)
+      .map(
+        (p) =>
+          '<button type="button" class="search__item" data-goto="' + attr(p.id) + '">' +
+            '<span>' + attr(nameOf(p)) + '</span>' +
+            '<span>' + attr(yearsOf(p)) + '</span>' +
+          '</button>'
+      )
+      .join('');
+    els.searchResults.hidden = false;
+    els.searchResults.dataset.first = matches[0].id;
+  }
+
+  function hideSearch() {
+    els.searchResults.hidden = true;
+    els.searchResults.innerHTML = '';
+  }
+
+  function goTo(id) {
+    if (!personById(id)) return;
+    select(id);
+    focusPerson(id, Math.max(state.view.k, 0.95));
+    hideSearch();
+    els.search.value = '';
+  }
+
+  /* ── Тема ────────────────────────────────────────────────────── */
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  function readTheme() {
+    try {
+      return (
+        localStorage.getItem(THEME_KEY) ||
+        (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+      );
+    } catch (e) {
+      return 'light';
+    }
+  }
+
+  /* ── Экспорт / импорт / пример ───────────────────────────────── */
+
+  function exportJson() {
+    const payload = {
+      title: state.family.title || 'Семейное древо',
+      exportedAt: new Date().toISOString(),
+      format: 'drevo-1',
+      persons: state.family.persons
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'drevo-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('Файл с деревом скачан');
+  }
+
+  function importJson(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result));
+        const persons = Array.isArray(data) ? data : data && data.persons;
+        if (!Array.isArray(persons) || !persons.length) throw new Error('нет массива persons');
+        const cleaned = persons
+          .filter((p) => p && p.id && (p.first || p.last))
+          .map((p) => ({
+            id: String(p.id),
+            first: p.first || '',
+            last: p.last || '',
+            maiden: p.maiden || '',
+            sex: p.sex === 'f' ? 'f' : 'm',
+            birth: p.birth || '',
+            birthPlace: p.birthPlace || '',
+            death: p.death || '',
+            deathPlace: p.deathPlace || '',
+            bio: p.bio || '',
+            parents: Array.isArray(p.parents) ? p.parents.map(String) : [],
+            spouses: Array.isArray(p.spouses)
+              ? p.spouses.map((s) => (typeof s === 'string' ? s : s && String(s.id))).filter(Boolean)
+              : []
+          }));
+        if (!cleaned.length) throw new Error('пустой файл');
+        pushHistory();
+        state.family = { title: (data && data.title) || state.family.title || 'Семейное древо', persons: cleaned };
+        state.selectedId = null;
+        closePanel();
+        save();
+        render({ fit: true });
+        toast('Загружено ' + cleaned.length + ' ' + plural(cleaned.length, 'человек', 'человека', 'человек'));
+      } catch (e) {
+        toast('Не удалось прочитать файл: ' + e.message);
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function loadDemoFamily() {
+    if (!canEdit()) return;
+    const hasPeople = state.family.persons.length > 0;
+    const question = hasPeople
+      ? 'Заменить текущее содержимое древа примером семьи? Действие можно отменить через Ctrl+Z.'
+      : 'Загрузить пример семьи (20 человек, 5 поколений)?';
+    if (!window.confirm(question)) return;
+    pushHistory();
+    state.family = clone(window.DEMO_FAMILY);
+    state.selectedId = null;
+    closePanel();
+    save();
+    render({ fit: true });
+    toast('Загружен пример семьи');
+  }
+
+  /* ── Сервер: вход, деревья, синхронизация, доступ ────────────── */
+
+  const Api = window.DrevoApi;
+
+  function setSaveStatus(text, kind) {
+    if (state.mode !== 'remote') return;
+    els.saveStatus.textContent = text || '';
+    els.saveStatus.dataset.kind = kind || '';
+    els.saveStatus.hidden = !text;
+  }
+
+  let saveTimer = 0;
+  let dirty = false;
+  let saveChain = Promise.resolve();
+
+  function scheduleRemoteSave() {
+    if (!state.treeId || !canEdit()) return;
+    dirty = true;
+    setSaveStatus('Сохранение…', 'pending');
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = 0;
+      queueSave();
+    }, 450);
+  }
+
+  /** Последовательная очередь: два сохранения никогда не идут параллельно. */
+  function queueSave() {
+    saveChain = saveChain.then(runSave).catch(() => {});
+    return saveChain;
+  }
+
+  async function runSave() {
+    if (state.mode !== 'remote' || !state.treeId || !dirty) return;
+    const treeId = state.treeId;
+    const version = state.version;
+    const persons = state.family.persons;
+    dirty = false;
+    setSaveStatus('Сохранение…', 'pending');
+    try {
+      const result = await Api.saveTree(treeId, version, persons);
+      if (state.treeId !== treeId) return; // пользователь уже переключил древо
+      state.version = result.version;
+      setSaveStatus(dirty ? 'Сохранение…' : 'Сохранено', dirty ? 'pending' : 'ok');
+    } catch (error) {
+      if (state.treeId !== treeId) return;
+      if (dirty === false) dirty = true; // остались несохранённые правки — повторим позже
+      if (error.status === 409) {
+        setSaveStatus('Конфликт версий', 'error');
+        toast('Древо изменили в другом окне. Загружаю свежую версию.');
+        await openTree(treeId);
+      } else {
+        setSaveStatus('Не сохранено', 'error');
+        toast(
+          error.status === 403 || error.status === 401
+            ? error.message
+            : 'Не удалось сохранить: ' + error.message
+        );
+      }
+    }
+  }
+
+  /** Дописать несохранённые правки перед сменой древа или уходом со страницы. */
+  async function flushSave() {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    if (state.mode !== 'remote' || !dirty) return;
+    await queueSave();
+    if (dirty) await queueSave();
+  }
+
+  function readInviteToken() {
+    try {
+      const fromQuery = new URLSearchParams(location.search).get('invite');
+      if (fromQuery) return fromQuery.trim();
+
+      const fromPath = location.pathname.match(/\/join\/([A-Za-z0-9_-]{8,})/);
+      if (fromPath) return fromPath[1];
+
+      const hash = String(location.hash || '').replace(/^#\/?/, '');
+      const fromHash = /(?:^|[?&])invite=([A-Za-z0-9_-]{8,})/.exec(hash);
+      if (fromHash) return fromHash[1];
+
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function cleanInviteUrl() {
+    try {
+      // возвращаемся к адресу приложения без токена и без привязки к домену
+      history.replaceState(null, '', new URL('.', location.href).href);
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  async function loadInviteInfo(token) {
+    try {
+      const info = await Api.inviteInfo(token);
+      state.invite = info;
+      els.inviteBanner.hidden = false;
+      els.inviteBanner.classList.toggle('is-error', !info.valid);
+      els.inviteBanner.textContent = info.valid
+        ? 'Вас приглашают в древо «' + info.treeTitle + '» · роль «' + roleLabel(info.role) + '»'
+        : 'Срок этого приглашения истёк — попросите владельца древа создать новую ссылку';
+    } catch (error) {
+      state.inviteToken = null;
+      els.inviteBanner.hidden = false;
+      els.inviteBanner.classList.add('is-error');
+      els.inviteBanner.textContent = 'Приглашение не найдено или отозвано';
+    }
+  }
+
+  async function acceptInvite(token) {
+    try {
+      const result = await Api.acceptInvite(token);
+      toast(
+        result.alreadyMember
+          ? 'У вас уже есть доступ к древу «' + result.treeTitle + '»'
+          : 'Доступ к древу «' + result.treeTitle + '» получен: ' + roleLabel(result.role)
+      );
+      return result;
+    } catch (error) {
+      toast(error.message);
+      return null;
+    }
+  }
+
+  /* ── Экран входа ─────────────────────────────────────────────── */
+
+  function updateAuthUi() {
+    const register = state.authTab === 'register';
+    els.authTitle.textContent = register ? 'Создать аккаунт' : 'Вход в аккаунт';
+    els.authSub.textContent = register
+      ? 'Один аккаунт — ваш семейный архив. Родных пригласите ссылкой.'
+      : 'Войдите, чтобы открыть своё древо или принять приглашение.';
+    els.nameField.hidden = !register;
+    els.authSubmit.textContent = register ? 'Создать аккаунт' : 'Войти';
+    els.authSwitch.textContent = register ? 'У меня уже есть аккаунт' : 'Зарегистрироваться';
+    els.authSwitchText.textContent = register ? 'Уже зарегистрированы?' : 'Ещё нет аккаунта?';
+    els.authForm.elements.password.setAttribute(
+      'autocomplete',
+      register ? 'new-password' : 'current-password'
+    );
+    els.authError.hidden = true;
+  }
+
+  function showAuth(tab) {
+    state.mode = 'remote';
+    if (tab) state.authTab = tab;
+    els.authScreen.hidden = false;
+    document.body.classList.add('is-auth');
+    closePanel();
+    updateAuthUi();
+    setTimeout(() => {
+      if (els.authForm.elements.email) els.authForm.elements.email.focus();
+    }, 60);
+  }
+
+  function hideAuth() {
+    els.authScreen.hidden = true;
+    document.body.classList.remove('is-auth');
+  }
+
+  async function onAuthSubmit(event) {
+    event.preventDefault();
+    const form = els.authForm;
+    const register = state.authTab === 'register';
+    const email = form.elements.email.value.trim();
+    const password = form.elements.password.value;
+    const name = form.elements.name.value.trim();
+
+    els.authError.hidden = true;
+    els.authError.classList.remove('is-info');
+    els.authSubmit.disabled = true;
+    els.authSubmit.textContent = register ? 'Создаю…' : 'Вхожу…';
+
+    try {
+      const result = register
+        ? await Api.register(email, password, name)
+        : await Api.login(email, password);
+
+      if (result && result.needsConfirmation) {
+        state.authTab = 'login';
+        updateAuthUi();
+        els.authError.classList.add('is-info');
+        els.authError.textContent =
+          'Аккаунт создан. Мы отправили письмо на ' + email + ' — подтвердите адрес и войдите.';
+        els.authError.hidden = false;
+        return;
+      }
+
+      state.user = result.user;
+      state.trees = result.trees;
+      hideAuth();
+      applyMode();
+      renderAccount();
+      renderTreeSwitcher();
+
+      if (state.inviteToken) {
+        const token = state.inviteToken;
+        state.inviteToken = null;
+        const accepted = await acceptInvite(token);
+        cleanInviteUrl();
+        els.inviteBanner.hidden = true;
+        await refreshTrees();
+        if (accepted) {
+          await openTree(accepted.treeId);
+          return;
+        }
+      }
+
+      let target = null;
+      try {
+        target = localStorage.getItem(LAST_TREE_KEY);
+      } catch (e) {
+        target = null;
+      }
+      if (!target || !state.trees.some((t) => t.id === target)) {
+        target = state.trees[0] ? state.trees[0].id : null;
+      }
+      if (!target) {
+        await createTree();
+        return;
+      }
+      await openTree(target);
+    } catch (error) {
+      els.authError.textContent = error.message || 'Не удалось войти';
+      els.authError.hidden = false;
+    } finally {
+      els.authSubmit.disabled = false;
+      els.authSubmit.textContent = state.authTab === 'register' ? 'Создать аккаунт' : 'Войти';
+    }
+  }
+
+  /* ── Деревья ─────────────────────────────────────────────────── */
+
+  async function refreshTrees() {
+    const me = await Api.me();
+    state.user = me.user;
+    state.trees = me.trees;
+    renderAccount();
+    renderTreeSwitcher();
+  }
+
+  async function openTree(id) {
+    if (!id) return false;
+    // не теряем несохранённые правки при переключении на другое древо
+    if (state.mode === 'remote' && state.treeId && state.treeId !== id) {
+      await flushSave();
+    }
+    setSaveStatus('Загрузка…', 'pending');
+    try {
+      const data = await Api.getTree(id);
+      state.mode = 'remote';
+      state.family = { title: data.tree.title, persons: data.persons };
+      state.role = data.tree.role;
+      state.version = data.tree.version;
+      state.treeId = data.tree.id;
+      state.members = data.members || [];
+      state.selectedId = null;
+      state.history = [];
+      dirty = false;
+      closePanel();
+      try {
+        localStorage.setItem(LAST_TREE_KEY, id);
+      } catch (e) {
+        /* ignore */
+      }
+      applyMode();
+      renderAccount();
+      renderTreeSwitcher();
+      render({ fit: true });
+      setSaveStatus('Сохранено', 'ok');
+      return true;
+    } catch (error) {
+      setSaveStatus('', '');
+      toast(error.message);
+      if (error.status === 401) showAuth('login');
+      if (error.status === 404) {
+        state.trees = state.trees.filter((t) => t.id !== id);
+        renderTreeSwitcher();
+      }
+      return false;
+    }
+  }
+
+  async function createTree() {
+    try {
+      const result = await Api.createTree('Семейное древо');
+      state.trees = result.trees;
+      renderTreeSwitcher();
+      await openTree(result.tree.id);
+      toast('Новое древо создано');
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  async function renameCurrentTree() {
+    if (state.mode !== 'remote' || state.role !== 'owner') return;
+    const next = window.prompt('Название древа', state.family.title || '');
+    if (next === null) return;
+    const title = next.trim();
+    if (!title) return;
+    try {
+      await Api.renameTree(state.treeId, title);
+      state.family.title = title;
+      els.title.textContent = title;
+      document.title = title + ' — Древо семьи';
+      await refreshTrees();
+      toast('Название сохранено');
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  async function deleteCurrentTree() {
+    if (state.mode !== 'remote' || state.role !== 'owner') return;
+    const ok = window.confirm(
+      'Удалить древо «' + state.family.title + '» со всеми людьми и доступом?\nОтменить это будет нельзя.'
+    );
+    if (!ok) return;
+    try {
+      await Api.deleteTree(state.treeId);
+      closeShare();
+      await refreshTrees();
+      if (state.trees.length) await openTree(state.trees[0].id);
+      else await createTree();
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  async function logout() {
+    try {
+      await Api.logout();
+    } catch (e) {
+      /* всё равно выходим */
+    }
+    state.user = null;
+    state.trees = [];
+    state.members = [];
+    state.treeId = null;
+    state.version = 1;
+    state.family = { title: 'Семейное древо', persons: [] };
+    state.selectedId = null;
+    els.accountMenu.hidden = true;
+    closeShare();
+    render();
+    showAuth('login');
+  }
+
+  /* ── Доступ: участники и приглашения ─────────────────────────── */
+
+  function renderMembers() {
+    if (!state.members.length) {
+      els.membersList.innerHTML = '<p class="members__empty">Пока только вы.</p>';
+      return;
+    }
+    const isOwner = state.role === 'owner';
+    els.membersList.innerHTML = state.members
+      .map((m) => {
+        const mine = state.user && m.id === state.user.id;
+        const canManage = isOwner && m.role !== 'owner' && !mine;
+        const control = canManage
+          ? '<select class="role-select" data-member="' + attr(m.id) + '" aria-label="Роль участника">' +
+              '<option value="editor"' + (m.role === 'editor' ? ' selected' : '') + '>Редактор</option>' +
+              '<option value="viewer"' + (m.role === 'viewer' ? ' selected' : '') + '>Только просмотр</option>' +
+            '</select>' +
+            '<button type="button" class="icon-btn icon-btn--danger" data-remove="' + attr(m.id) +
+            '" title="Убрать доступ">×</button>'
+          : '<span class="role-pill role-pill--' + attr(m.role) + '">' + roleLabel(m.role) + '</span>';
+        return (
+          '<div class="member">' +
+            '<span class="member__avatar' + (mine ? ' member__avatar--mine' : '') + '">' +
+              attr(initialsFromName(m.name || m.email)) +
+            '</span>' +
+            '<span class="member__info">' +
+              '<span class="member__name">' + attr(m.name || m.email) + (mine ? ' · вы' : '') + '</span>' +
+              '<span class="member__email">' + attr(m.email) + '</span>' +
+            '</span>' +
+            control +
+          '</div>'
+        );
+      })
+      .join('');
+  }
+
+  async function refreshMembers() {
+    try {
+      const result = await Api.members(state.treeId);
+      state.members = result.members;
+      renderMembers();
+    } catch (e) {
+      /* не критично: показываем то, что уже есть */
+    }
+  }
+
+  function openShare() {
+    if (state.mode !== 'remote') {
+      toast('Доступ настраивается в облачной версии — сейчас локальный режим');
+      return;
+    }
+    els.shareModal.hidden = false;
+    els.inviteBox.hidden = state.role !== 'owner';
+    els.inviteLink.hidden = true;
+    els.inviteUrl.value = '';
+    document.getElementById('btnDeleteTree').hidden = state.role !== 'owner';
+    els.shareHint.textContent =
+      state.role === 'owner'
+        ? 'Владелец приглашает людей и выдаёт права: редактор добавляет и меняет людей, зритель только смотрит.'
+        : state.role === 'editor'
+          ? 'Вы редактор: можете добавлять и менять людей. Права выдаёт владелец.'
+          : 'Вы видите древо в режиме «Только просмотр» — без права что-то менять.';
+    renderMembers();
+    refreshMembers();
+  }
+
+  function closeShare() {
+    els.shareModal.hidden = true;
+  }
+
+  async function copyText(value) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(value);
+        return true;
+      }
+    } catch (e) {
+      /* ниже — запасной вариант */
+    }
+    try {
+      els.inviteUrl.focus();
+      els.inviteUrl.select();
+      return document.execCommand('copy');
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function createInvite() {
+    if (state.role !== 'owner' || state.mode !== 'remote') return;
+    const button = document.getElementById('btnCreateInvite');
+    button.disabled = true;
+    try {
+      const result = await Api.createInvite(state.treeId, els.inviteRole.value);
+      els.inviteUrl.value = result.url;
+      els.inviteLink.hidden = false;
+      els.inviteUrl.focus();
+      els.inviteUrl.select();
+      const copied = await copyText(result.url);
+      toast(copied ? 'Ссылка создана и скопирована' : 'Ссылка создана — скопируйте её вручную');
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function changeMemberRole(userId, role) {
+    try {
+      await Api.setMemberRole(state.treeId, userId, role);
+      await refreshMembers();
+      toast('Права обновлены: ' + roleLabel(role));
+    } catch (error) {
+      toast(error.message);
+      await refreshMembers();
+    }
+  }
+
+  async function removeMember(userId) {
+    if (!window.confirm('Убрать доступ у этого участника?')) return;
+    try {
+      await Api.removeMember(state.treeId, userId);
+      await refreshMembers();
+      toast('Доступ отозван');
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  /* ── События ─────────────────────────────────────────────────── */
+
+  function bindEvents() {
+    els.nodes.addEventListener('click', (event) => {
+      const actionBtn = event.target.closest('button[data-act]');
+      if (actionBtn) {
+        event.stopPropagation();
+        const card = actionBtn.closest('.node');
+        if (!card) return;
+        if (!canEdit()) {
+          toast('Режим «Только просмотр»: редактирование недоступно');
+          return;
+        }
+        openForm({
+          mode: 'create',
+          kind: actionBtn.dataset.act.replace('add-', ''),
+          anchorId: card.dataset.id
+        });
+        return;
+      }
+      const card = event.target.closest('.node');
+      if (card) select(card.dataset.id);
+    });
+
+    els.nodes.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const card = event.target.closest('.node');
+      if (!card) return;
+      event.preventDefault();
+      select(card.dataset.id);
+    });
+
+    els.panelBody.addEventListener('click', (event) => {
+      const gotoBtn = event.target.closest('[data-goto]');
+      if (gotoBtn) {
+        goTo(gotoBtn.dataset.goto);
+        return;
+      }
+      const actionBtn = event.target.closest('[data-act]');
+      if (!actionBtn) return;
+      const action = actionBtn.dataset.act;
+      const id = state.selectedId;
+      if (!id) return;
+      if (!canEdit()) {
+        toast('Режим «Только просмотр»: редактирование недоступно');
+        return;
+      }
+      if (action === 'edit') openForm({ mode: 'edit', personId: id });
+      else if (action === 'delete') deletePerson(id);
+      else if (action.indexOf('add-') === 0) {
+        openForm({ mode: 'create', kind: action.replace('add-', ''), anchorId: id });
+      }
+    });
+
+    $('#panelClose').addEventListener('click', () => select(null));
+
+    els.form.addEventListener('submit', onFormSubmit);
+    $('#btnCancel').addEventListener('click', closeForm);
+    els.modal.addEventListener('click', (event) => {
+      if (event.target === els.modal) closeForm();
+    });
+
+    /* доступ */
+    els.btnShare.addEventListener('click', openShare);
+    $('#btnShareClose').addEventListener('click', closeShare);
+    els.shareModal.addEventListener('click', (event) => {
+      if (event.target === els.shareModal) closeShare();
+    });
+    $('#btnCreateInvite').addEventListener('click', createInvite);
+    $('#btnCopyInvite').addEventListener('click', async () => {
+      if (!els.inviteUrl.value) return;
+      const copied = await copyText(els.inviteUrl.value);
+      toast(copied ? 'Ссылка скопирована' : 'Не удалось скопировать — выделите вручную');
+    });
+    $('#btnDeleteTree').addEventListener('click', deleteCurrentTree);
+    els.membersList.addEventListener('change', (event) => {
+      const select = event.target.closest('.role-select');
+      if (select) changeMemberRole(select.dataset.member, select.value);
+    });
+    els.membersList.addEventListener('click', (event) => {
+      const remove = event.target.closest('[data-remove]');
+      if (remove) removeMember(remove.dataset.remove);
+    });
+
+    /* деревья и аккаунт */
+    els.treeSelect.addEventListener('change', async () => {
+      const value = els.treeSelect.value;
+      if (value === '__new') {
+        els.treeSelect.value = state.treeId || '';
+        await createTree();
+        return;
+      }
+      if (value && value !== state.treeId) {
+        await openTree(value);
+      }
+    });
+    $('#btnNewTree').addEventListener('click', createTree);
+    els.title.addEventListener('click', () => {
+      if (state.mode === 'remote' && state.role === 'owner') renameCurrentTree();
+    });
+    els.btnAccount.addEventListener('click', (event) => {
+      event.stopPropagation();
+      els.accountMenu.hidden = !els.accountMenu.hidden;
+    });
+    $('#btnLogout').addEventListener('click', logout);
+
+    /* вход */
+    els.authForm.addEventListener('submit', onAuthSubmit);
+    els.authSwitch.addEventListener('click', () => {
+      state.authTab = state.authTab === 'register' ? 'login' : 'register';
+      updateAuthUi();
+    });
+
+    /* пустой экран */
+    $('#btnEmptyAdd').addEventListener('click', () => openForm({ mode: 'create', kind: null, anchorId: null }));
+    $('#btnEmptyDemo').addEventListener('click', loadDemoFamily);
+
+    /* фон: панорама, снятие выделения, создание */
+    let pan = null;
+    let moved = false;
+
+    els.canvas.addEventListener('pointerdown', (event) => {
+      if (event.target.closest('.node') || event.target.closest('.zoombar')) return;
+      if (event.target.closest('.empty-state')) return;
+      if (event.button !== 0 && event.pointerType === 'mouse') return;
+      pan = { x: event.clientX, y: event.clientY, vx: state.view.x, vy: state.view.y };
+      moved = false;
+      els.canvas.classList.add('is-panning');
+      try {
+        els.canvas.setPointerCapture(event.pointerId);
+      } catch (e) {
+        /* ignore */
+      }
+    });
+
+    els.canvas.addEventListener('pointermove', (event) => {
+      if (!pan) return;
+      const dx = event.clientX - pan.x;
+      const dy = event.clientY - pan.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      state.view.x = pan.vx + dx;
+      state.view.y = pan.vy + dy;
+      applyView();
+    });
+
+    const endPan = (event) => {
+      if (!pan) return;
+      pan = null;
+      els.canvas.classList.remove('is-panning');
+      try {
+        els.canvas.releasePointerCapture(event.pointerId);
+      } catch (e) {
+        /* ignore */
+      }
+    };
+    els.canvas.addEventListener('pointerup', endPan);
+    els.canvas.addEventListener('pointercancel', endPan);
+
+    els.canvas.addEventListener('click', (event) => {
+      if (moved) return;
+      if (event.target.closest('.node') || event.target.closest('.zoombar')) return;
+      if (event.target.closest('.empty-state')) return;
+      select(null);
+    });
+
+    els.canvas.addEventListener('dblclick', (event) => {
+      if (event.target.closest('.node') || event.target.closest('.zoombar')) return;
+      if (!canEdit()) {
+        toast('Режим «Только просмотр»: добавление недоступно');
+        return;
+      }
+      openForm({ mode: 'create', kind: null, anchorId: null });
+    });
+
+    els.canvas.addEventListener(
+      'wheel',
+      (event) => {
+        event.preventDefault();
+        const rect = els.canvas.getBoundingClientRect();
+        const factor = Math.exp(-event.deltaY * 0.0015);
+        zoomAt(factor, event.clientX - rect.left, event.clientY - rect.top);
+      },
+      { passive: false }
+    );
+
+    document.querySelectorAll('[data-zoom]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const kind = button.dataset.zoom;
+        if (kind === 'in') zoomAt(1.2);
+        else if (kind === 'out') zoomAt(1 / 1.2);
+        else fitView(true);
+      });
+    });
+
+    /* поиск */
+    els.search.addEventListener('input', () => runSearch(els.search.value));
+    els.search.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        const first = els.searchResults.dataset.first;
+        if (first) {
+          event.preventDefault();
+          goTo(first);
+        }
+      } else if (event.key === 'Escape') {
+        els.search.value = '';
+        hideSearch();
+        els.search.blur();
+      }
+    });
+    els.searchResults.addEventListener('click', (event) => {
+      const item = event.target.closest('[data-goto]');
+      if (item) goTo(item.dataset.goto);
+    });
+    document.addEventListener('click', (event) => {
+      if (!event.target.closest('.search')) hideSearch();
+      if (!event.target.closest('.account-menu') && !event.target.closest('#btnAccount')) {
+        els.accountMenu.hidden = true;
+      }
+    });
+
+    /* роль (локальный режим) и тема */
+    els.roleSelect.addEventListener('change', () => {
+      if (state.mode !== 'local') return;
+      state.role = els.roleSelect.value === 'viewer' ? 'viewer' : 'editor';
+      applyRole();
+      saveLocal();
+      toast(
+        state.role === 'editor'
+          ? 'Роль «Редактор»: можно добавлять и изменять людей'
+          : 'Роль «Только просмотр»: дерево доступно только для чтения'
+      );
+    });
+    $('#btnTheme').addEventListener('click', () => {
+      applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    });
+
+    /* файлы */
+    $('#btnExport').addEventListener('click', exportJson);
+    $('#btnImport').addEventListener('click', () => {
+      if (!canEdit()) {
+        toast('Режим «Только просмотр»: импорт недоступен');
+        return;
+      }
+      els.importFile.click();
+    });
+    els.importFile.addEventListener('change', () => {
+      const file = els.importFile.files && els.importFile.files[0];
+      if (file) importJson(file);
+      els.importFile.value = '';
+    });
+    $('#btnReset').addEventListener('click', loadDemoFamily);
+    $('#btnFit').addEventListener('click', () => fitView(true));
+
+    /* клавиатура */
+    document.addEventListener('keydown', (event) => {
+      const tag = (event.target.tagName || '').toLowerCase();
+      const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
+
+      if (event.key === 'Escape') {
+        if (!els.shareModal.hidden) closeShare();
+        else if (!els.accountMenu.hidden) els.accountMenu.hidden = true;
+        else if (!els.modal.hidden) closeForm();
+        else if (!els.panel.hidden) select(null);
+        return;
+      }
+      if (typing) return;
+
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        undo();
+      } else if (event.key === '+' || event.key === '=') {
+        zoomAt(1.2);
+      } else if (event.key === '-' || event.key === '_') {
+        zoomAt(1 / 1.2);
+      } else if (event.key === '0') {
+        fitView(true);
+      }
+    });
+
+    let resizeTimer = 0;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(applyView, 120);
+    });
+
+    window.addEventListener('beforeunload', (event) => {
+      if (state.mode === 'remote' && dirty) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    });
+  }
+
+  /* ── Старт ───────────────────────────────────────────────────── */
+
+  function startLocal(message) {
+    state.mode = 'local';
+    const saved = loadLocal();
+    state.family = saved && saved.family ? saved.family : clone(window.DEMO_FAMILY);
+    state.role = saved && saved.role === 'viewer' ? 'viewer' : 'editor';
+    hideAuth();
+    applyMode();
+    render({ fit: true });
+    requestAnimationFrame(() => fitView(false));
+    if (message) toast(message);
+  }
+
+  async function boot() {
+    const inviteToken = readInviteToken();
+    if (inviteToken) state.inviteToken = inviteToken;
+
+    if (location.protocol === 'file:' || !Api.ready()) {
+      startLocal(
+        location.protocol === 'file:'
+          ? 'Локальный режим: данные сохраняются только в этом браузере'
+          : 'Supabase не настроен (public/js/config.js) — включён локальный режим'
+      );
+      return;
+    }
+
+    try {
+      const me = await Api.me();
+      state.mode = 'remote';
+      state.user = me.user;
+      state.trees = me.trees;
+      hideAuth();
+      applyMode();
+      renderAccount();
+      renderTreeSwitcher();
+
+      if (inviteToken) {
+        const accepted = await acceptInvite(inviteToken);
+        state.inviteToken = null;
+        cleanInviteUrl();
+        await refreshTrees();
+        if (accepted) {
+          await openTree(accepted.treeId);
+          return;
+        }
+      }
+
+      let target = null;
+      try {
+        target = localStorage.getItem(LAST_TREE_KEY);
+      } catch (e) {
+        target = null;
+      }
+      if (!target || !state.trees.some((t) => t.id === target)) {
+        target = state.trees[0] ? state.trees[0].id : null;
+      }
+      if (!target) {
+        await createTree();
+        return;
+      }
+      await openTree(target);
+    } catch (error) {
+      if (error.status === 401) {
+        state.mode = 'remote';
+        if (inviteToken) await loadInviteInfo(inviteToken);
+        showAuth('login');
+        return;
+      }
+      if (error.status === 0) {
+        startLocal('Сервер недоступен — включён локальный режим. Данные только в этом браузере.');
+        return;
+      }
+      console.error(error);
+      startLocal('Ошибка сервера: ' + error.message + '. Открыт локальный режим.');
+    }
+  }
+
+  function init() {
+    applyTheme(readTheme());
+    state.family = { title: 'Семейное древо', persons: [] };
+    bindEvents();
+    applyMode();
+    boot();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

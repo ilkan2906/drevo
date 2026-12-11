@@ -1,0 +1,100 @@
+/* Связность разметки, клиента и стилей: node test/dom.test.mjs */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+
+const html = read('public/index.html');
+const app = read('public/js/app.js');
+const api = read('public/js/api.js');
+const config = read('public/js/config.js');
+const css = read('public/css/styles.css');
+
+let failed = 0;
+const check = (name, cond, extra) => {
+  if (cond) console.log('  ok   ' + name);
+  else {
+    failed++;
+    const shown = Array.isArray(extra) ? extra.join(', ') : extra;
+    console.log('  FAIL ' + name + (shown !== undefined ? ' -> ' + shown : ''));
+  }
+};
+
+const grab = (source, re, group = 1) =>
+  new Set([...source.matchAll(re)].map((m) => m[group]).filter(Boolean));
+
+/* ── Разметка ──────────────────────────────────────────────── */
+
+const htmlIds = grab(html, /\bid="([^"]+)"/g);
+const usedIds = new Set([
+  ...grab(app, /\$\('#([\w-]+)'\)/g),
+  ...grab(app, /getElementById\('([\w-]+)'\)/g),
+  ...grab(api, /\$\('#([\w-]+)'\)/g)
+]);
+const missingIds = [...usedIds].filter((id) => !htmlIds.has(id));
+check('все $(#id) из кода есть в разметке', missingIds.length === 0, missingIds);
+
+const dupIds = [...htmlIds].filter(
+  (id) => (html.match(new RegExp('id="' + id + '"', 'g')) || []).length > 1
+);
+check('id в разметке уникальны', dupIds.length === 0, dupIds);
+
+const fieldNames = grab(html, /\bname="([^"]+)"/g);
+const usedFields = grab(app, /elements\.(\w+)/g);
+const unknownFields = [...usedFields].filter((n) => !fieldNames.has(n));
+check('все form.elements.* объявлены в форме', unknownFields.length === 0, unknownFields);
+
+const localRefs = [...grab(html, /(?:href|src)="((?!http|#)[^"]+)"/g)];
+const missingRefs = localRefs.filter((ref) => !fs.existsSync(path.join(root, 'public', ref)));
+check('локальные скрипты и стили существуют', missingRefs.length === 0, missingRefs);
+check('CSS подключён', localRefs.includes('css/styles.css'));
+
+const scripts = [...grab(html, /<script src="([^"]+)"/g)];
+check(
+  'порядок скриптов: данные -> раскладка -> конфиг -> api -> приложение',
+  scripts.join(',') === 'js/demo-data.js,js/layout.js,js/config.js,js/api.js,js/app.js',
+  scripts.join(',')
+);
+
+/* ── Клиент API: app.js вызывает только существующие методы ─── */
+
+const exported = grab(api, /^\s{4}(\w+):/gm);
+const called = grab(app, /\bApi\.(\w+)\(/g);
+const notExported = [...called].filter((name) => !exported.has(name));
+check('app.js вызывает только объявленные методы клиента', notExported.length === 0, notExported);
+check('клиент экспортирует ready() для выбора режима', exported.has('ready') && /Api\.ready\(\)/.test(app));
+
+/* ── Стили ─────────────────────────────────────────────────── */
+
+check('в CSS есть [hidden] { display: none !important }', /\[hidden\]\s*\{\s*display:\s*none\s*!important/.test(css));
+
+const keyClasses = [
+  'node',
+  'node__avatar',
+  'node__name',
+  'node__years',
+  'panel',
+  'dialog',
+  'toast',
+  'chip',
+  'screen',
+  'members',
+  'invite',
+  'save-status',
+  'empty-state',
+  'is-info'
+];
+const missingClasses = keyClasses.filter((c) => css.indexOf('.' + c) === -1);
+check('ключевые классы описаны в CSS', missingClasses.length === 0, missingClasses);
+
+/* ── Конфиг в локальном режиме ─────────────────────────────── */
+
+check(
+  'пустой конфиг = локальный режим (не падает)',
+  /supabaseUrl:\s*''/.test(config) && /supabaseAnonKey:\s*''/.test(config)
+);
+
+console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
+process.exit(failed ? 1 : 0);
