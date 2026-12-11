@@ -104,9 +104,18 @@ check('ключевые классы описаны в CSS', missingClasses.leng
 
 /* ── Конфиг в локальном режиме ─────────────────────────────── */
 
+check('config.js объявляет оба поля', /supabaseUrl:/.test(config) && /supabaseAnonKey:/.test(config));
 check(
-  'пустой конфиг = локальный режим (не падает)',
-  /supabaseUrl:\s*''/.test(config) && /supabaseAnonKey:\s*''/.test(config)
+  'клиент включает облако только при URL и ключе',
+  /const ready = \(\) => Boolean\(BASE && ANON\)/.test(api)
+);
+check(
+  'в конфиге только публикуемый ключ',
+  !/sb_secret_/.test(config) && !/service_role\s*[:=]/.test(config)
+);
+check(
+  'без URL включается локальный режим',
+  /supabaseUrl: ''/.test(config) ? /!Api\.ready\(\)/.test(app) : true
 );
 
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
