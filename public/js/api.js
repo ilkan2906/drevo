@@ -263,6 +263,7 @@
       map.set(row.id, {
         id: row.id,
         first: row.first || '',
+        middle: row.middle_name || '',
         last: row.last || '',
         maiden: row.maiden || '',
         sex: row.sex === 'f' ? 'f' : row.sex === 'u' ? 'u' : 'm',
@@ -337,6 +338,7 @@
       return Object.assign({}, person, {
         parents: links.parents,
         spouses: links.spouses,
+        middle: String(person.middle || ''),
         parentTypes: undefined,
         spouseTypes: undefined
       });

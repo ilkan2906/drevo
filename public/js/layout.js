@@ -15,13 +15,13 @@
 (function (global) {
   'use strict';
 
-  const NODE_W = 188;
-  const NODE_H = 76;
-  const SPOUSE_GAP = 28;
-  const CHILD_GAP = 34;
-  const ROW_GAP = 96;
+  const NODE_W = 180;
+  const NODE_H = 214;
+  const SPOUSE_GAP = 26;
+  const CHILD_GAP = 32;
+  const ROW_GAP = 112;
   const ROOT_GAP = 90;
-  const PAD_TOP = 48;
+  const PAD_TOP = 76;
 
   const yearOf = (value) => {
     if (!value) return null;

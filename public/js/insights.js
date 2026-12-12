@@ -704,8 +704,12 @@
         '<text x="' + (node.x + 28) + '" y="' + (node.y + node.h / 2 + 4) + '" text-anchor="middle" ' +
           'font-size="11" font-weight="700" fill="#ffffff">' + escapeXml(INITIALS(person)) + '</text>'
       );
-      const name = nameOf(person);
-      const short = name.length > 15 ? name.slice(0, 14) + '…' : name;
+      const name =
+        [person.last, person.first, person.middle]
+          .map((v) => String(v || '').trim())
+          .filter(Boolean)
+          .join(' ') || nameOf(person);
+      const short = name.length > 17 ? name.slice(0, 16) + '…' : name;
       parts.push(
         '<text x="' + (node.x + 54) + '" y="' + (node.y + 32) + '" font-size="13" font-weight="600" fill="' +
           ink + '">' + escapeXml(short) + '</text>'

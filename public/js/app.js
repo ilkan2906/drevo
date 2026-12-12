@@ -148,7 +148,17 @@
     drag: null,
     suppressClick: false,
     menuPersonId: null,
-    settings: { candle: true, age: false, kin: false, note: false, progress: false }
+    settings: {
+      candle: true,
+      age: true,
+      kin: false,
+      note: false,
+      progress: true,
+      last: true,
+      first: true,
+      middle: true,
+      dates: true
+    }
   };
 
   /* ── Утилиты ─────────────────────────────────────────────────── */
@@ -378,13 +388,25 @@
 
     for (const node of state.tree.nodes) {
       const p = node.person;
-      const cls =
-        'node' + (p.sex === 'f' ? ' node--f' : p.sex === 'u' ? ' node--u' : '');
-      const years = hideDates && I.isAlive(p) ? 'даты скрыты' : yearsOf(p);
+      const cls = 'node' + (p.sex === 'f' ? ' node--f' : p.sex === 'u' ? ' node--u' : '');
+
+      const nameParts = [];
+      if (settings.last && String(p.last || '').trim()) nameParts.push(p.last.trim());
+      if (settings.first && String(p.first || '').trim()) nameParts.push(p.first.trim());
+      if (settings.middle && middleOf(p)) nameParts.push(middleOf(p));
+      const nameHtml = (nameParts.length ? nameParts : [nameOf(p)])
+        .map((part) => attr(part))
+        .join('<br>');
+
+      const birth = I.parseDate(p.birth);
+      const death = I.parseDate(p.death);
       const age = settings.age && !hideDates ? I.ageNow(p) : null;
-      const yearsLine = [years, age !== null && age >= 0 ? age + ' ' + plural(age, 'год', 'года', 'лет') : '']
-        .filter(Boolean)
-        .join(' · ');
+      let dateLine = '';
+      if (settings.dates && !hideDates) {
+        if (birth.year) dateLine = shortDate(p.birth);
+        else if (death.year) dateLine = '† ' + shortDate(p.death);
+      }
+
       const candle =
         settings.candle && !I.isAlive(p)
           ? '<span class="node__candle" title="умер(ла)" data-tip="Человек умер">🕯</span>'
@@ -404,25 +426,60 @@
         '<div class="' + cls + '" data-id="' + attr(p.id) + '" tabindex="0" role="button"' +
           ' aria-label="' + attr(nameOf(p)) + '" data-tip="' + attr(tip) + '"' +
           ' style="left:' + node.x + 'px;top:' + node.y + 'px;width:' + node.w + 'px;height:' + node.h + 'px">' +
-          '<span class="node__quick">' +
-            '<button type="button" data-act="add-parent" title="Добавить родителя" data-tip="Добавить родителя">↑</button>' +
-            '<button type="button" data-act="add-spouse" title="Добавить супруга" data-tip="Добавить супруга">⚭</button>' +
-            '<button type="button" data-act="add-child" title="Добавить ребёнка" data-tip="Добавить ребёнка">↓</button>' +
-          '</span>' +
-          '<span class="node__avatar">' + attr(initialsOf(p)) + '</span>' +
-          '<span class="node__text">' +
-            '<span class="node__name">' + attr(nameOf(p)) + '</span>' +
-            '<span class="node__years">' + attr(yearsLine) + '</span>' +
-          '</span>' +
-          candle +
-          (kinLabel ? '<span class="node__kin">' + attr(kinLabel) + '</span>' : '') +
-          (progress !== null ? '<span class="node__progress"><i style="width:' + progress + '%"></i></span>' : '') +
-          '<button type="button" class="node__menu" data-menu="' + attr(p.id) +
-            '" aria-label="Действия" data-tip="Действия с человеком">⋯</button>' +
+          '<div class="card">' +
+            '<span class="card__avatar">' + attr(initialsOf(p)) + '</span>' +
+            candle +
+            '<button type="button" class="card__menu" data-menu="' + attr(p.id) +
+              '" aria-label="Действия" data-tip="Действия с человеком">⋮</button>' +
+            (age !== null && age >= 0
+              ? '<span class="card__age">' + age + ' ' + plural(age, 'год', 'года', 'лет') + '</span>'
+              : '') +
+            '<p class="card__name">' + nameHtml + '</p>' +
+            (dateLine ? '<p class="card__date"><span class="star">★</span> ' + attr(dateLine) + '</p>' : '') +
+            (kinLabel ? '<p class="card__kin">' + attr(kinLabel) + '</p>' : '') +
+            (progress !== null
+              ? '<span class="card__progress" data-tip="Прогресс заполнения ' + progress + '%"><i style="width:' +
+                progress + '%"></i></span>'
+              : '') +
+          '</div>' +
+          '<div class="card__actions">' +
+            '<button type="button" data-act="relatives" data-tip="Добавить родственника">＋</button>' +
+            (canEdit()
+              ? '<button type="button" data-act="edit" data-tip="Редактировать карточку">✎</button>'
+              : '') +
+            (canEdit() && state.mode === 'remote'
+              ? '<button type="button" data-act="event" data-tip="Добавить событие">⚡</button>'
+              : '') +
+            '<button type="button" data-act="branch" data-tip="Показать только эту ветку">⌘</button>' +
+          '</div>' +
         '</div>'
       );
     }
     els.nodes.innerHTML = parts.join('');
+  }
+
+  /** «07 июн 1983» — короткая дата для карточки. */
+  function shortDate(value) {
+    const parsed = I.parseDate(value);
+    if (!parsed.year) return String(value || '');
+    const months = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+    if (parsed.day && parsed.month) {
+      return String(parsed.day).padStart(2, '0') + ' ' + months[parsed.month - 1] + ' ' + parsed.year;
+    }
+    if (parsed.month) return months[parsed.month - 1] + ' ' + parsed.year;
+    return String(parsed.year);
+  }
+
+  /** Отчество из карточки. */
+  function middleOf(person) {
+    return String((person && person.middle) || '').trim();
+  }
+
+  /** Полное имя: Фамилия Имя Отчество. */
+  function fullNameOf(person) {
+    if (!person) return '';
+    const parts = [person.last, person.first, person.middle].map((v) => String(v || '').trim()).filter(Boolean);
+    return parts.length ? parts.join(' ') : nameOf(person);
   }
 
   /** Насколько заполнена карточка: 0–100. */
@@ -761,14 +818,14 @@
       : '<span class="chip chip--muted">нет данных</span>';
 
     els.panel.hidden = false;
-    els.panelTitle.textContent = nameOf(p);
+    els.panelTitle.textContent = fullNameOf(p);
     els.panelBody.innerHTML =
       '<div class="person-head">' +
         '<div class="person-head__avatar' + (p.sex === 'f' ? ' person-head__avatar--f' : '') + '">' +
           attr(initialsOf(p)) +
         '</div>' +
         '<div>' +
-          '<h3 class="person-head__name">' + attr(nameOf(p)) + '</h3>' +
+          '<h3 class="person-head__name">' + attr(fullNameOf(p)) + '</h3>' +
           (p.maiden ? '<p class="person-head__maiden">дев. ' + attr(p.maiden) + '</p>' : '') +
           (kinLabel ? '<p class="person-head__kin">' + attr(kinLabel) + '</p>' : '') +
         '</div>' +
@@ -917,7 +974,7 @@
       if (!p) return;
       els.dialogTitle.textContent = 'Изменить: ' + nameOf(p);
       els.linkHint.textContent = '';
-      ['first', 'last', 'maiden', 'birthPlace', 'deathPlace', 'bio'].forEach((key) => {
+      ['first', 'middle', 'last', 'maiden', 'birthPlace', 'deathPlace', 'bio'].forEach((key) => {
         els.form.elements[key].value = p[key] || '';
       });
       const birth = I.splitPrecision(p.birth);
@@ -928,7 +985,7 @@
       els.form.elements.deathPrecision.value = death.precision;
       els.form.elements.alive.checked = I.isAlive(p);
       syncAliveFields();
-      els.form.elements.sex.value = p.sex === 'f' ? 'f' : 'm';
+      els.form.elements.sex.value = p.sex === 'f' ? 'f' : p.sex === 'u' ? 'u' : 'm';
     } else {
       const anchor = context.anchorId ? personById(context.anchorId) : null;
       els.dialogTitle.textContent = KIND_TITLES[context.kind] || 'Новый человек';
@@ -995,6 +1052,7 @@
 
     const data = {
       first: first,
+      middle: form.elements.middle ? form.elements.middle.value.trim() : '',
       last: form.elements.last.value.trim(),
       maiden: form.elements.maiden.value.trim(),
       sex: form.elements.sex.value === 'f' ? 'f' : form.elements.sex.value === 'u' ? 'u' : 'm',
@@ -1257,7 +1315,7 @@
               (p.sex === 'f' ? ' table__row--f' : p.sex === 'u' ? ' table__row--u' : '') +
               '" data-person="' + attr(p.id) + '">' +
                 '<span class="table__avatar">' + attr(I.initials(p)) + '</span>' +
-                '<span class="table__name">' + attr(row.name) + '</span>' +
+                '<span class="table__name">' + attr(fullNameOf(row.person)) + '</span>' +
                 '<span class="table__years">' +
                 attr(hideDates && row.alive ? 'даты скрыты' : row.years || '—') + '</span>' +
                 '<span class="table__meta">' + row.generation + ' пок. · ' + row.children + ' дет.</span>' +
@@ -2425,7 +2483,13 @@
       { act: 'add-child', label: 'Добавить ребёнка', show: can },
       { act: 'edit', label: 'Редактировать', show: can },
       { act: 'main', label: 'Сделать главной персоной', show: can, tip: 'Родство будет считаться от него' },
+      { act: 'branch', label: 'Перестроить древо от этой персоны', tip: 'Показать только её ветку' },
+      { act: 'relations', label: 'Редактировать связи', tip: 'Родители, супруги и дети — в карточке справа' },
+      { act: 'check', label: 'Проверить персону', tip: 'Похожие записи и ошибки в датах' },
+      { act: 'nonrelatives', label: 'Неродственники', tip: 'Люди без связей с древом' },
       { act: 'history', label: 'История изменений' },
+      { act: 'design', label: 'Добавить оформление', tip: 'Настройки карточек и фона' },
+      { act: 'invite', label: 'Пригласить на сайт', show: state.mode === 'remote' && state.role === 'owner' },
       { act: 'share', label: 'Поделиться карточкой', show: state.mode === 'remote' },
       { act: 'delete', label: 'Удалить эту персону', show: can, danger: true }
     ].filter((item) => item.show !== false);
@@ -2473,6 +2537,27 @@
       }
       render();
       toast('Главная персона: ' + nameOf(personById(id)));
+    } else if (action === 'branch') {
+      state.treeFilter.branchId = id;
+      closePanel();
+      render({ fit: true });
+      toast('Показано древо от ' + nameOf(personById(id)));
+    } else if (action === 'relations') {
+      select(id);
+      toast('Связи редактируются в карточке справа');
+    } else if (action === 'check') {
+      state.checkFilter = 'all';
+      openSection('check');
+      const report = I.checkTree(state.family.persons);
+      const mine = report.issues.filter((issue) => (issue.ids || []).indexOf(id) !== -1);
+      toast(mine.length ? 'Найдено проблем: ' + mine.length : 'Проблем не найдено');
+    } else if (action === 'nonrelatives') {
+      state.checkFilter = 'no-family';
+      openSection('check');
+    } else if (action === 'design') {
+      openSettings();
+    } else if (action === 'invite') {
+      openShare();
     } else if (action === 'history') {
       openSection('history');
     } else if (action === 'share') {
@@ -3209,13 +3294,39 @@
         event.stopPropagation();
         const card = actionBtn.closest('.node');
         if (!card) return;
+        const act = actionBtn.dataset.act;
+
+        if (act === 'branch') {
+          state.treeFilter.branchId = card.dataset.id;
+          render({ fit: true });
+          toast('Показана только эта ветка');
+          return;
+        }
+        if (act === 'event') {
+          if (!canEdit()) {
+            toast('Режим «Только просмотр»: изменения недоступны');
+            return;
+          }
+          openEventForm(card.dataset.id, null);
+          return;
+        }
+        if (act === 'relatives') {
+          select(card.dataset.id);
+          openCardMenu(card.dataset.id, actionBtn);
+          return;
+        }
+
         if (!canEdit()) {
           toast('Режим «Только просмотр»: редактирование недоступно');
           return;
         }
+        if (act === 'edit') {
+          openForm({ mode: 'edit', personId: card.dataset.id });
+          return;
+        }
         openForm({
           mode: 'create',
-          kind: actionBtn.dataset.act.replace('add-', ''),
+          kind: act.replace('add-', ''),
           anchorId: card.dataset.id
         });
         return;

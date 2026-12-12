@@ -148,6 +148,10 @@
         <input name="first" required autocomplete="off" maxlength="120">
       </label>
       <label class="field">
+        <span>Отчество</span>
+        <input name="middle" autocomplete="off" maxlength="120">
+      </label>
+      <label class="field">
         <span>Фамилия</span>
         <input name="last" autocomplete="off" maxlength="120">
       </label>
@@ -396,6 +400,10 @@
     <h2 class="dialog__title">Настройки отображения</h2>
     <p class="dialog__hint">Это только для вас — на других участников древа не влияет.</p>
     <div class="settings">
+      <label class="settings__row"><span>Фамилию</span><input type="checkbox" data-setting="last"></label>
+      <label class="settings__row"><span>Имя</span><input type="checkbox" data-setting="first"></label>
+      <label class="settings__row"><span>Отчество</span><input type="checkbox" data-setting="middle"></label>
+      <label class="settings__row"><span>Дату рождения</span><input type="checkbox" data-setting="dates"></label>
       <label class="settings__row"><span>Свеча у умерших</span><input type="checkbox" data-setting="candle"></label>
       <label class="settings__row"><span>Возраст на карточке</span><input type="checkbox" data-setting="age"></label>
       <label class="settings__row"><span>Кем приходится на карточке</span><input type="checkbox" data-setting="kin"></label>
