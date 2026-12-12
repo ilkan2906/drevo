@@ -108,6 +108,9 @@
   editorProgressBar: $('#editorProgressBar'),
   editorBioJump: $('#editorBioJump'),
   btnCancelTop: $('#btnCancelTop'),
+  btnCancel: $('#btnCancel'),
+  btnFormEdit: $('#btnFormEdit'),
+  btnFormSubmit: $('#btnFormSubmit'),
     treeReset: $('#treeReset'),
     treeResetPlacement: $('#treeResetPlacement'),
     treeCount: $('#treeCount'),
@@ -909,6 +912,28 @@
     els.panelBody.innerHTML = '';
   }
 
+  /** Открывает большую карточку человека (как на famiry): клик по карточке. */
+  function openPerson(id) {
+    const person = personById(id);
+    if (!person) return;
+    state.selectedId = id;
+    closePanel();
+    renderLinks();
+    applySelectionStyles();
+    updateTreeFilters();
+    ensureVisible(id);
+    openForm({ mode: canEdit() ? 'edit' : 'view', personId: id });
+  }
+
+  /** Подсветить человека на дереве, не открывая боковую панель. */
+  function highlight(id) {
+    state.selectedId = id;
+    closePanel();
+    renderLinks();
+    applySelectionStyles();
+    updateTreeFilters();
+  }
+
   function select(id) {
     state.selectedId = id;
     if (!id) {
@@ -1020,15 +1045,21 @@
   };
 
   function openForm(context) {
-    if (!canEdit()) {
+    if (!canEdit() && context.mode !== 'view') {
       toast('Режим «Только просмотр»: изменения недоступны');
       return;
     }
     state.ctx = context;
     els.formError.hidden = true;
     els.form.reset();
+    els.form.classList.remove('is-readonly');
+    for (const element of Array.from(els.form.elements)) element.disabled = false;
+    if (els.btnFormEdit) els.btnFormEdit.hidden = true;
+    if (els.btnFormSubmit) els.btnFormSubmit.hidden = false;
+    if (els.editorBioJump) els.editorBioJump.hidden = false;
+    els.btnCancel.textContent = 'Отмена';
 
-    if (context.mode === 'edit') {
+    if (context.mode === 'edit' || context.mode === 'view') {
       const p = personById(context.personId);
       if (!p) return;
       els.dialogTitle.textContent = nameOf(p);
@@ -1064,10 +1095,28 @@
       }
     }
 
+    if (context.mode === 'view') {
+      syncAliveFields();
+      for (const element of Array.from(els.form.elements)) {
+        if (element.type === 'submit' || element.type === 'button') continue;
+        element.disabled = true;
+      }
+      els.form.classList.add('is-readonly');
+      if (els.btnFormSubmit) els.btnFormSubmit.hidden = true;
+      if (els.btnFormEdit) els.btnFormEdit.hidden = !canEdit();
+      if (els.editorBioJump) els.editorBioJump.hidden = !canEdit();
+      els.btnCancel.textContent = 'Закрыть';
+      els.dialogTitle.textContent = nameOf(personById(context.personId)) + (els.editorAge.textContent ? '' : '');
+    }
+
     els.modal.hidden = false;
     syncDateFields();
     setEditorTab('main');
-    renderEditorSide(context.mode === 'edit' ? personById(context.personId) : personById(context.anchorId));
+    renderEditorSide(
+      context.mode === 'edit' || context.mode === 'view'
+        ? personById(context.personId)
+        : personById(context.anchorId)
+    );
     updateEditorProgress();
     requestAnimationFrame(() => els.form.elements.first.focus());
   }
@@ -1249,7 +1298,7 @@
         Object.assign(person, data);
         save();
         render();
-        select(person.id);
+        highlight(person.id);
         toast('Данные сохранены');
       }
       closeForm();
@@ -1273,7 +1322,7 @@
     save();
     render();
     closeForm();
-    select(person.id);
+    highlight(person.id);
     toast(nameOf(person) + ' добавлен(а) в дерево');
   }
 
@@ -1382,7 +1431,7 @@
 
   function goTo(id) {
     if (!personById(id)) return;
-    select(id);
+    openPerson(id);
     focusPerson(id, Math.max(state.view.k, 0.95));
     hideSearch();
     els.search.value = '';
@@ -2772,7 +2821,7 @@
     save();
     render();
     closeKin();
-    select(person.id);
+    openPerson(person.id);
     toast(nameOf(person) + ' связан(а) с ' + nameOf(anchor));
   }
 
@@ -2923,7 +2972,7 @@
     const id = state.menuPersonId;
     closeCardMenu();
     if (!id) return;
-    if (action === 'open') select(id);
+    if (action === 'open') openPerson(id);
     else if (action === 'edit') openForm({ mode: 'edit', personId: id });
     else if (action === 'add-parent' || action === 'add-spouse' || action === 'add-child') {
       openForm({ mode: 'create', kind: action.replace('add-', ''), anchorId: id });
@@ -3726,7 +3775,7 @@
         return;
       }
       const card = event.target.closest('.node');
-      if (card) select(card.dataset.id);
+      if (card) openPerson(card.dataset.id);
     });
 
     els.nodes.addEventListener('keydown', (event) => {
@@ -3734,7 +3783,7 @@
       const card = event.target.closest('.node');
       if (!card) return;
       event.preventDefault();
-      select(card.dataset.id);
+      openPerson(card.dataset.id);
     });
 
     /* перетаскивание карточек: смещения сохраняются в базе */
@@ -4284,8 +4333,7 @@
       const personChip = event.target.closest('[data-editor-person]');
       if (personChip) {
         closeForm();
-        select(personChip.dataset.editorPerson);
-        openForm({ mode: 'edit', personId: personChip.dataset.editorPerson });
+        openPerson(personChip.dataset.editorPerson);
         return;
       }
       const addChip = event.target.closest('[data-editor-add]');
@@ -4298,6 +4346,10 @@
       }
       if (event.target.closest('#btnCancelTop')) {
         closeForm();
+        return;
+      }
+      if (event.target.closest('#btnFormEdit') && state.ctx && state.ctx.personId) {
+        openForm({ mode: 'edit', personId: state.ctx.personId });
       }
     });
     els.modal.addEventListener('input', updateEditorProgress);

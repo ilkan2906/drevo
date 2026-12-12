@@ -135,5 +135,13 @@ check('фильтр древа есть в insights', /function treeFilterIds/.t
 check('visiblePersons применяет режим вида', /treeFilterIds\(state\.family\.persons/.test(app));
 check('плюс на карточке открывает пикер', /act === 'relatives'[\s\S]{0,120}openKin/.test(app));
 
+
+/* большое окно по клику на карточку и тёмная тема */
+check('клик по карточке открывает большое окно', /function openPerson/.test(app) && /act === 'relatives'[\s\S]{0,200}openPerson|if \(card\) openPerson/.test(app));
+check('есть режим просмотра', /context\.mode !== 'view'/.test(app) && /els\.form\.classList\.add\('is-readonly'\)/.test(app));
+check('в окне есть кнопки Редактировать и Сохранить', html.includes('id="btnFormEdit"') && html.includes('id="btnFormSubmit"'));
+check('тёмная тема без кислотно-зелёного', !css.includes('--accent: #57b894') && /\[data-theme="dark"\][\s\S]{0,260}--accent: #7aa2f7/.test(css));
+check('цвета пикера и фото берутся из темы', /\.editor__photo \{[\s\S]{0,200}var\(--accent-soft\)/.test(css));
+
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
 process.exit(failed ? 1 : 0);
