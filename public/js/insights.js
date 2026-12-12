@@ -491,6 +491,233 @@
     };
   }
 
+  /* ── Места ───────────────────────────────────────────────────── */
+
+  /** Все места рождения и смерти с числом людей. */
+  function places(persons) {
+    const map = new Map();
+    const add = (name, kind, person) => {
+      const key = String(name || '').trim();
+      if (!key) return;
+      const item = map.get(key) || { name: key, births: 0, deaths: 0, ids: [] };
+      if (kind === 'birth') item.births += 1;
+      else item.deaths += 1;
+      if (item.ids.indexOf(person.id) === -1) item.ids.push(person.id);
+      map.set(key, item);
+    };
+    for (const person of persons || []) {
+      add(person.birthPlace, 'birth', person);
+      add(person.deathPlace, 'death', person);
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => b.births + b.deaths - (a.births + a.deaths) || a.name.localeCompare(b.name, 'ru')
+    );
+  }
+
+  /* ── Кем приходится ─────────────────────────────────────────── */
+
+  const TERMS = {
+    father: ['папа', 'мама'],
+    son: ['сын', 'дочь'],
+    brother: ['брат', 'сестра'],
+    husband: ['муж', 'жена'],
+    grandfather: ['дед', 'бабушка'],
+    grandson: ['внук', 'внучка'],
+    greatGrandfather: ['прадед', 'прабабушка'],
+    greatGrandson: ['правнук', 'правнучка'],
+    uncle: ['дядя', 'тётя'],
+    nephew: ['племянник', 'племянница'],
+    cousin: ['двоюродный брат', 'двоюродная сестра'],
+    fatherInLaw: ['тесть', 'тёща'],
+    sonInLaw: ['зять', 'невестка'],
+    brotherInLaw: ['шурин', 'свояченица']
+  };
+
+  function term(key, person) {
+    const pair = TERMS[key];
+    if (!pair) return '';
+    return person && person.sex === 'f' ? pair[1] : pair[0];
+  }
+
+  /** Возвращает Map: id → «кем приходится» относительно focusId. */
+  function kinshipTerms(persons, focusId) {
+    const result = new Map();
+    const focus = (persons || []).find((p) => p.id === focusId);
+    if (!focus) return result;
+
+    const byId = indexPersons(persons);
+    const kids = childrenMap(persons);
+    const idsOf = (list) =>
+      (list || []).map((item) => (typeof item === 'string' ? item : item && item.id)).filter(Boolean);
+    const parentIds = (person) => idsOf(person.parents);
+    const spouseIds = (person) => idsOf(person.spouses);
+    const children = (id) => kids.get(id) || [];
+    const put = (person, key) => {
+      if (!person || person.id === focusId || result.has(person.id)) return;
+      const value = term(key, person);
+      if (value) result.set(person.id, value);
+    };
+
+    for (const id of parentIds(focus)) put(byId.get(id), 'father');
+    for (const child of children(focus.id)) put(child, 'son');
+    for (const id of spouseIds(focus)) put(byId.get(id), 'husband');
+
+    for (const parentId of parentIds(focus)) {
+      const parent = byId.get(parentId);
+      if (!parent) continue;
+      for (const sibling of children(parent.id)) {
+        if (sibling.id !== focus.id) put(sibling, 'brother');
+      }
+    }
+
+    for (const parentId of parentIds(focus)) {
+      const parent = byId.get(parentId);
+      if (!parent) continue;
+      for (const grandId of parentIds(parent)) put(byId.get(grandId), 'grandfather');
+    }
+    for (const child of children(focus.id)) {
+      for (const grandchild of children(child.id)) put(grandchild, 'grandson');
+    }
+
+    for (const parentId of parentIds(focus)) {
+      const parent = byId.get(parentId);
+      if (!parent) continue;
+      for (const grandId of parentIds(parent)) {
+        const grand = byId.get(grandId);
+        if (!grand) continue;
+        for (const greatId of parentIds(grand)) put(byId.get(greatId), 'greatGrandfather');
+      }
+    }
+    for (const child of children(focus.id)) {
+      for (const grandchild of children(child.id)) {
+        for (const great of children(grandchild.id)) put(great, 'greatGrandson');
+      }
+    }
+
+    for (const parentId of parentIds(focus)) {
+      const parent = byId.get(parentId);
+      if (!parent) continue;
+      for (const grandId of parentIds(parent)) {
+        const grand = byId.get(grandId);
+        if (!grand) continue;
+        for (const uncle of children(grand.id)) {
+          if (uncle.id === parent.id) continue;
+          put(uncle, 'uncle');
+          for (const cousin of children(uncle.id)) put(cousin, 'cousin');
+        }
+      }
+    }
+    for (const [id, label] of Array.from(result.entries())) {
+      if (label !== TERMS.brother[0] && label !== TERMS.brother[1]) continue;
+      for (const nephew of children(id)) put(nephew, 'nephew');
+    }
+
+    for (const spouseId of spouseIds(focus)) {
+      const spouse = byId.get(spouseId);
+      if (!spouse) continue;
+      for (const inLaw of parentIds(spouse)) put(byId.get(inLaw), 'fatherInLaw');
+      for (const partner of spouseIds(spouse)) put(byId.get(partner), 'brotherInLaw');
+    }
+    for (const child of children(focus.id)) {
+      for (const partner of spouseIds(child)) put(byId.get(partner), 'sonInLaw');
+    }
+
+    return result;
+  }
+
+  const kinshipLabel = (map, id) => (map && map.get ? map.get(id) || '' : '');
+
+  /* ── SVG-экспорт дерева ─────────────────────────────────────── */
+
+  const escapeXml = (value) =>
+    String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  /** Готовый SVG всего дерева: можно сохранить файлом и распечатать в PDF. */
+  function treeToSvg(tree, options) {
+    const opts = options || {};
+    const nodes = (tree && tree.nodes) || [];
+    const links = (tree && tree.links) || [];
+    const bounds = (tree && tree.bounds) || { width: 0, height: 0 };
+    const pad = 24;
+    const width = Math.max(1, Math.round(bounds.width + pad * 2));
+    const height = Math.max(1, Math.round(bounds.height + pad * 2));
+    const title = opts.title || 'Семейное древо';
+    const colors = opts.colors || {};
+    const male = colors.male || '#3a6ea5';
+    const female = colors.female || '#a8446f';
+    const ink = colors.ink || '#16211d';
+    const muted = colors.muted || '#667471';
+    const line = colors.line || '#b9c7c0';
+    const surface = colors.surface || '#ffffff';
+    const border = colors.border || '#d7e0db';
+    const font = "'Segoe UI', system-ui, Arial, sans-serif";
+
+    const parts = [];
+    parts.push('<?xml version="1.0" encoding="UTF-8"?>');
+    parts.push(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height +
+        '" viewBox="0 0 ' + width + ' ' + height + '">'
+    );
+    parts.push('<rect width="100%" height="100%" fill="' + surface + '"/>');
+    parts.push(
+      '<text x="' + pad + '" y="' + (pad + 10) + '" font-family="' + font + '" font-size="18" ' +
+        'font-weight="600" fill="' + ink + '">' + escapeXml(title) + '</text>'
+    );
+    parts.push('<g transform="translate(' + pad + ',' + (pad + 28) + ')" font-family="' + font + '">');
+
+    for (const link of links) {
+      if (link.type === 'spouse-mark') {
+        parts.push(
+          '<circle cx="' + link.x + '" cy="' + link.y + '" r="3.5" fill="' + surface +
+            '" stroke="' + line + '" stroke-width="1.6"/>'
+        );
+        continue;
+      }
+      const dash = link.type === 'spouse' ? ' stroke-dasharray="4 4"' : '';
+      parts.push('<path d="' + link.d + '" fill="none" stroke="' + line + '" stroke-width="1.8"' + dash + '/>');
+    }
+
+    for (const node of nodes) {
+      const person = node.person || {};
+      const accent = person.sex === 'f' ? female : male;
+      parts.push('<g>');
+      parts.push(
+        '<rect x="' + node.x + '" y="' + node.y + '" width="' + node.w + '" height="' + node.h +
+          '" rx="14" fill="' + surface + '" stroke="' + border + '" stroke-width="1"/>'
+      );
+      parts.push(
+        '<rect x="' + node.x + '" y="' + node.y + '" width="4.5" height="' + node.h +
+          '" rx="2" fill="' + accent + '"/>'
+      );
+      parts.push(
+        '<circle cx="' + (node.x + 28) + '" cy="' + (node.y + node.h / 2) + '" r="17" fill="' + accent + '/>'
+      );
+      parts.push(
+        '<text x="' + (node.x + 28) + '" y="' + (node.y + node.h / 2 + 4) + '" text-anchor="middle" ' +
+          'font-size="11" font-weight="700" fill="#ffffff">' + escapeXml(INITIALS(person)) + '</text>'
+      );
+      const name = nameOf(person);
+      const short = name.length > 15 ? name.slice(0, 14) + '…' : name;
+      parts.push(
+        '<text x="' + (node.x + 54) + '" y="' + (node.y + 32) + '" font-size="13" font-weight="600" fill="' +
+          ink + '">' + escapeXml(short) + '</text>'
+      );
+      parts.push(
+        '<text x="' + (node.x + 54) + '" y="' + (node.y + 50) + '" font-size="11.5" fill="' + muted + '">' +
+          escapeXml(yearsText(person) || '—') + '</text>'
+      );
+      parts.push('</g>');
+    }
+
+    parts.push('</g>');
+    parts.push('</svg>');
+    return parts.join('');
+  }
+
   global.DrevoInsights = {
     MONTHS: MONTHS,
     parseDate: parseDate,
@@ -508,6 +735,10 @@
     computeStats: computeStats,
     buildCalendar: buildCalendar,
     checkTree: checkTree,
-    topCounts: topCounts
+    topCounts: topCounts,
+    places: places,
+    kinshipTerms: kinshipTerms,
+    kinshipLabel: kinshipLabel,
+    treeToSvg: treeToSvg
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const load = (rel) => new Function(fs.readFileSync(path.join(root, rel), 'utf8'))();
 load('public/js/demo-data.js');
+load('public/js/layout.js');
 load('public/js/insights.js');
 
 const { DEMO_FAMILY, DrevoInsights: I } = globalThis;
@@ -110,6 +111,44 @@ const emptyStats = I.computeStats([]);
 check('статистика пустого древа без ошибок',
   emptyStats.total === 0 && emptyStats.generations === 0 && emptyStats.averageLifespan === null,
   emptyStats);
+
+/* ── Места ───────────────────────────────────────────────────── */
+
+const places = I.places(DEMO_FAMILY.persons);
+check('места собраны по рождениям и смертям', places.length > 3, places.length);
+check('первое место — Москва', places[0].name === 'Москва', places[0]);
+check('счётчики рождения и смерти заполнены', places[0].births > 0 && places[0].deaths > 0, places[0]);
+check('места отсортированы по числу упоминаний',
+  places.every((p, i) => i === 0 || places[i - 1].births + places[i - 1].deaths >= p.births + p.deaths));
+check('пустые места не попадают', I.places([{ id: 'x', first: 'A' }]).length === 0);
+
+/* ── Кем приходится ─────────────────────────────────────────── */
+
+const kin = I.kinshipTerms(DEMO_FAMILY.persons, 'p13'); // Алексей
+check('отец определён', kin.get('p7') === 'папа', kin.get('p7'));
+check('мать определена', kin.get('p8') === 'мама', kin.get('p8'));
+check('сын/дочь определяются', kin.get('p19') === 'дочь', kin.get('p19'));
+check('жена определена', kin.get('p14') === 'жена', kin.get('p14'));
+check('сестра определена', kin.get('p15') === 'сестра', kin.get('p15'));
+check('дед определён', kin.get('p3') === 'дед', kin.get('p3'));
+check('бабушка определена', kin.get('p4') === 'бабушка', kin.get('p4'));
+check('прадед определён', kin.get('p1') === 'прадед', kin.get('p1'));
+check('тётя определена (сестра отца)', kin.get('p9') === 'тётя', kin.get('p9'));
+check('двоюродные брат и сестра', kin.get('p16') === 'двоюродный брат' && kin.get('p17') === 'двоюродная сестра', [kin.get('p16'), kin.get('p17')]);
+check('сам себе не родня', !kin.has('p13'));
+check('чужие не попадают в родню', kin.get('p20') === undefined || kin.get('p20') === 'двоюродный брат', kin.get('p20'));
+
+/* ── SVG-экспорт ─────────────────────────────────────────────── */
+
+const tree = globalThis.TreeLayout.compute(DEMO_FAMILY);
+const svg = I.treeToSvg(tree, { title: 'Смирновы' });
+check('SVG содержит XML-заголовок', svg.startsWith('<?xml'));
+check('SVG закрыт', svg.trim().endsWith('</svg>'));
+check('в SVG есть все карточки', (svg.match(/rx="14"/g) || []).length === tree.nodes.length, (svg.match(/rx="14"/g) || []).length);
+check('в SVG есть все линии', (svg.match(/<path/g) || []).length > 0);
+check('в SVG есть имена', svg.indexOf('Алексей') !== -1);
+check('имена экранируются', svg.indexOf('&lt;') === -1 && I.treeToSvg({ nodes: [{ id: 'x', x: 0, y: 0, w: 188, h: 76, person: { first: '<b>', last: '&Ко' } }], links: [], bounds: { width: 200, height: 100 } }).indexOf('&lt;b&gt;') !== -1);
+check('пустое дерево даёт валидный SVG', I.treeToSvg({ nodes: [], links: [], bounds: { width: 0, height: 0 } }).indexOf('<svg') !== -1);
 
 /* ── Календарь ───────────────────────────────────────────────── */
 

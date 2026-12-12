@@ -350,15 +350,20 @@
         const a = nodeById.get(unit.members[i].id);
         const b = nodeById.get(unit.members[i + 1].id);
         const y = a.y + NODE_H / 2;
+        const typeA = (unit.members[i].spouseTypes || {})[b.id];
+        const typeB = (unit.members[i + 1].spouseTypes || {})[a.id];
+        const spouseType = typeA || typeB || null;
         links.push({
           type: 'spouse',
           kind: 'spouse',
+          relation: spouseType,
           ids: [a.id, b.id],
           d: `M ${a.x + NODE_W} ${y} H ${b.x}`
         });
         links.push({
           type: 'spouse-mark',
           kind: 'spouse',
+          relation: spouseType,
           ids: [a.id, b.id],
           x: (a.x + NODE_W + b.x) / 2,
           y: y
@@ -375,6 +380,16 @@
       for (const child of unit.children) {
         const childNode = nodeById.get(child.childId);
         if (!childNode) continue;
+        const childPerson = byId.get(child.childId) || {};
+        const types = childPerson.parentTypes || {};
+        let relation = null;
+        for (const member of unit.members) {
+          const type = types[member.id];
+          if (type === 'adoptive' || type === 'foster') {
+            relation = type;
+            break;
+          }
+        }
         const cx = childNode.x + NODE_W / 2;
         const cy = childNode.y;
         const r = Math.min(14, Math.abs(cx - px) / 2 || 0);
@@ -390,7 +405,7 @@
             `Q ${round(cx)} ${round(busY)} ${round(cx)} ${round(busY + r)} ` +
             `V ${cy}`;
         }
-        links.push({ type: 'child', kind: 'child', ids: ids.concat([child.childId]), parentUnit: unit.id, d: d });
+        links.push({ type: 'child', kind: 'child', relation: relation, ids: ids.concat([child.childId]), parentUnit: unit.id, d: d });
       }
     }
 

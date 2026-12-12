@@ -67,6 +67,8 @@
     <button class="rail__btn" data-view="people" title="Люди" aria-label="Люди">👤<span>Люди</span></button>
     <button class="rail__btn" data-view="stats" title="Статистика" aria-label="Статистика">📊<span>Статистика</span></button>
     <button class="rail__btn" data-view="calendar" title="Календарь" aria-label="Календарь">📅<span>Календарь</span></button>
+    <button class="rail__btn" data-view="places" title="Места" aria-label="Места">🗺<span>Места</span></button>
+    <button class="rail__btn" data-view="stories" title="Истории" aria-label="Истории">📖<span>Истории</span></button>
     <button class="rail__btn" data-view="check" title="Проверка древа" aria-label="Проверка древа">✅<span>Проверка</span></button>
     <button class="rail__btn" data-view="trees" title="Мои деревья" aria-label="Мои деревья">🗂<span>Деревья</span></button>
   </nav>
@@ -93,6 +95,8 @@
       <button class="icon-btn" data-zoom="in" title="Приблизить" aria-label="Приблизить">＋</button>
       <button class="icon-btn" data-zoom="out" title="Отдалить" aria-label="Отдалить">−</button>
       <button class="icon-btn" data-zoom="fit" title="Показать всё" aria-label="Показать всё">⤢</button>
+      <button class="icon-btn" id="btnPrint" title="Печать / PDF" aria-label="Печать">🖨</button>
+      <button class="icon-btn" id="btnSvg" title="Скачать дерево в SVG" aria-label="Скачать SVG">⭳</button>
     </div>
 
     <p class="hint">Колесо мыши — масштаб · перетаскивание — сдвиг · двойной клик по фону — новый человек</p>
@@ -271,6 +275,39 @@
     </p>
   </div>
 </div>
+
+<div class="modal" id="storyModal" hidden>
+  <form class="dialog" id="storyForm" novalidate>
+    <h2 class="dialog__title" id="storyTitle">Новая история</h2>
+    <p class="dialog__hint">История видна всем, у кого есть доступ к древу.</p>
+    <div class="grid">
+      <label class="field field--wide">
+        <span>Заголовок</span>
+        <input name="title" maxlength="200" autocomplete="off" placeholder="Как познакомились прадед и прабабушка">
+      </label>
+      <label class="field field--wide">
+        <span>О ком</span>
+        <select name="person">
+          <option value="">— без привязки к человеку —</option>
+        </select>
+      </label>
+      <label class="field field--wide">
+        <span>Текст</span>
+        <textarea name="body" rows="8" maxlength="20000"></textarea>
+      </label>
+    </div>
+    <p class="dialog__error" id="storyError" hidden></p>
+    <div class="dialog__actions dialog__actions--split">
+      <button type="button" class="btn btn--danger" id="storyDelete" hidden>Удалить</button>
+      <span style="display:flex;gap:8px">
+        <button type="button" class="btn" id="storyCancel">Отмена</button>
+        <button type="submit" class="btn btn--primary">Сохранить</button>
+      </span>
+    </div>
+  </form>
+</div>
+
+<section class="public-card" id="publicCard" hidden></section>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="importFile" accept="application/json,.json" hidden>

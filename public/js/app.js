@@ -83,7 +83,14 @@
     treeSurname: $('#treeSurname'),
     treeBranch: $('#treeBranch'),
     treeReset: $('#treeReset'),
-    treeCount: $('#treeCount')
+    treeCount: $('#treeCount'),
+
+    storyModal: $('#storyModal'),
+    storyForm: $('#storyForm'),
+    storyTitle: $('#storyTitle'),
+    storyError: $('#storyError'),
+    storyDelete: $('#storyDelete'),
+    publicCard: $('#publicCard')
   };
 
   const state = {
@@ -108,7 +115,11 @@
 
     section: 'tree',
     people: { query: '', filter: 'all', sort: 'name' },
-    treeFilter: { status: 'all', surname: '', branchId: null }
+    treeFilter: { status: 'all', surname: '', branchId: null },
+    selfId: null,
+    stories: [],
+    storiesLoaded: false,
+    storyEdit: null
   };
 
   /* ── Утилиты ─────────────────────────────────────────────────── */
@@ -315,15 +326,16 @@
     const parts = [];
     for (const link of state.tree.links) {
       const active = selected && link.ids.indexOf(selected) !== -1;
+      const relationClass = link.relation ? ' link--' + link.relation : '';
       if (link.type === 'spouse-mark') {
         parts.push(
-          '<circle class="link__ring' + (active ? ' is-active' : '') + '" cx="' + link.x +
+          '<circle class="link__ring' + (active ? ' is-active' : '') + relationClass + '" cx="' + link.x +
           '" cy="' + link.y + '" r="3.6"/>'
         );
         continue;
       }
       const cls =
-        'link' + (link.type === 'spouse' ? ' link--spouse' : '') + (active ? ' is-active' : '');
+        'link' + (link.type === 'spouse' ? ' link--spouse' : '') + relationClass + (active ? ' is-active' : '');
       parts.push('<path class="' + cls + '" d="' + link.d + '"/>');
     }
     els.links.innerHTML = parts.join('');
@@ -547,6 +559,8 @@
     const spouses = spouseIdsOf(p).map(personById).filter(Boolean);
     const children = childrenOf(p.id);
     const siblings = siblingsOf(p);
+    const kin = state.selfId ? I.kinshipTerms(state.family.persons, state.selfId) : new Map();
+    const kinLabel = p.id === state.selfId ? 'это вы' : kin.get(p.id) || '';
 
     const facts =
       fact('Рождение', [p.birth, p.birthPlace].filter(Boolean).join(' · ')) +
@@ -560,6 +574,9 @@
           '<button type="button" class="btn" data-act="add-parent">＋ Родителя</button>' +
           '<button type="button" class="btn" data-act="add-spouse">＋ Супруга</button>' +
           '<button type="button" class="btn" data-act="add-child">＋ Ребёнка</button>' +
+          (state.mode === 'remote'
+            ? '<button type="button" class="btn btn--block" data-act="share-person">Поделиться карточкой</button>'
+            : '') +
           '<button type="button" class="btn btn--danger btn--block" data-act="delete">Удалить человека</button>' +
         '</div>'
       : '<p class="viewer-note">' +
@@ -567,6 +584,52 @@
           ? 'Вам выдан доступ «Только просмотр»: можно листать древо и открывать карточки, но не менять их. Права выдаёт владелец древа.'
           : 'Режим «Только просмотр»: вы можете листать дерево и открывать карточки, но не можете добавлять или изменять людей.') +
         '</p>';
+
+    const parentChips = parents.length
+      ? parents
+          .map((parent) => {
+            const type = (p.parentTypes || {})[parent.id] || 'blood';
+            const control = canEdit()
+              ? '<select class="rel-type" data-parent-type="' + attr(parent.id) + '" aria-label="Тип родства">' +
+                '<option value="blood"' + (type === 'blood' ? ' selected' : '') + '>кровный</option>' +
+                '<option value="adoptive"' + (type === 'adoptive' ? ' selected' : '') + '>усыновление</option>' +
+                '<option value="foster"' + (type === 'foster' ? ' selected' : '') + '>неродной</option>' +
+                '</select>'
+              : '<span class="rel-badge">' +
+                (type === 'adoptive' ? 'усыновление' : type === 'foster' ? 'неродной' : 'кровный') +
+                '</span>';
+            return (
+              '<span class="rel">' +
+                '<button type="button" class="chip" data-goto="' + attr(parent.id) + '">' + attr(nameOf(parent)) + '</button>' +
+                control +
+              '</span>'
+            );
+          })
+          .join('')
+      : '<span class="chip chip--muted">нет данных</span>';
+
+    const spouseChips = spouses.length
+      ? spouses
+          .map((spouse) => {
+            const type = (p.spouseTypes || {})[spouse.id] || 'married';
+            const control = canEdit()
+              ? '<select class="rel-type" data-spouse-type="' + attr(spouse.id) + '" aria-label="Статус союза">' +
+                '<option value="married"' + (type === 'married' ? ' selected' : '') + '>в браке</option>' +
+                '<option value="divorced"' + (type === 'divorced' ? ' selected' : '') + '>развелись</option>' +
+                '<option value="partners"' + (type === 'partners' ? ' selected' : '') + '>партнёры</option>' +
+                '</select>'
+              : '<span class="rel-badge">' +
+                (type === 'divorced' ? 'развелись' : type === 'partners' ? 'партнёры' : 'в браке') +
+                '</span>';
+            return (
+              '<span class="rel">' +
+                '<button type="button" class="chip" data-goto="' + attr(spouse.id) + '">' + attr(nameOf(spouse)) + '</button>' +
+                control +
+              '</span>'
+            );
+          })
+          .join('')
+      : '<span class="chip chip--muted">нет данных</span>';
 
     els.panel.hidden = false;
     els.panelTitle.textContent = nameOf(p);
@@ -578,14 +641,18 @@
         '<div>' +
           '<h3 class="person-head__name">' + attr(nameOf(p)) + '</h3>' +
           (p.maiden ? '<p class="person-head__maiden">дев. ' + attr(p.maiden) + '</p>' : '') +
+          (kinLabel ? '<p class="person-head__kin">' + attr(kinLabel) + '</p>' : '') +
         '</div>' +
       '</div>' +
       (facts ? '<dl class="facts">' + facts + '</dl>' : '') +
       (p.bio ? '<p class="section-title">О человеке</p><p class="bio">' + attr(p.bio) + '</p>' : '') +
-      '<p class="section-title">Родители</p><div class="chips">' + chipList(parents) + '</div>' +
-      '<p class="section-title">Супруги</p><div class="chips">' + chipList(spouses) + '</div>' +
+      '<p class="section-title">Родители</p><div class="chips">' + parentChips + '</div>' +
+      '<p class="section-title">Супруги</p><div class="chips">' + spouseChips + '</div>' +
       '<p class="section-title">Дети</p><div class="chips">' + chipList(children) + '</div>' +
       '<p class="section-title">Братья и сёстры</p><div class="chips">' + chipList(siblings) + '</div>' +
+      (state.selfId !== p.id
+        ? '<button type="button" class="link-btn panel__self" data-act="set-self">Это я — показывать родство от меня</button>'
+        : '<p class="viewer-note">Вы отметили этого человека как себя — в карточках показывается, кем он приходится остальным.</p>') +
       actions;
 
     applySelectionStyles();
@@ -960,6 +1027,8 @@
     people: 'Люди',
     stats: 'Статистика',
     calendar: 'Календарь',
+    places: 'Места',
+    stories: 'Истории',
     check: 'Проверка древа',
     trees: 'Мои деревья'
   };
@@ -1007,6 +1076,8 @@
     if (state.section === 'people') html = renderPeopleSection();
     else if (state.section === 'stats') html = renderStatsSection();
     else if (state.section === 'calendar') html = renderCalendarSection();
+    else if (state.section === 'places') html = renderPlacesSection();
+    else if (state.section === 'stories') html = renderStoriesSection();
     else if (state.section === 'check') html = renderCheckSection();
     else if (state.section === 'trees') html = renderTreesSection();
 
@@ -1225,6 +1296,429 @@
         .join('') +
       '<button type="button" class="btn btn--block" data-new-tree="1">＋ Новое древо</button>'
     );
+  }
+
+  /* ── Места на карте ──────────────────────────────────────────── */
+
+  let leafletPromise = null;
+
+  function loadLeaflet() {
+    if (window.L) return Promise.resolve(window.L);
+    if (leafletPromise) return leafletPromise;
+    leafletPromise = new Promise((resolve, reject) => {
+      const css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';
+      document.head.appendChild(css);
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+      script.onload = () => resolve(window.L);
+      script.onerror = () => reject(new Error('Leaflet не загрузился'));
+      document.head.appendChild(script);
+    });
+    return leafletPromise;
+  }
+
+  const GEO_KEY = 'drevo.geo.v1';
+
+  function geoCache() {
+    try {
+      return JSON.parse(localStorage.getItem(GEO_KEY) || '{}');
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveGeoCache(cache) {
+    try {
+      localStorage.setItem(GEO_KEY, JSON.stringify(cache));
+    } catch (e) {
+      /* переполнение — не критично */
+    }
+  }
+
+  async function geocode(name, cache) {
+    if (cache[name]) return cache[name];
+    const url =
+      'https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' +
+      encodeURIComponent(name);
+    const response = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (!response.ok) return null;
+    const list = await response.json();
+    if (!list || !list.length) return null;
+    const point = { lat: Number(list[0].lat), lon: Number(list[0].lon) };
+    cache[name] = point;
+    saveGeoCache(cache);
+    return point;
+  }
+
+  function renderPlacesSection() {
+    const list = I.places(state.family.persons);
+    if (!list.length) {
+      return '<p class="view__hint">В карточках не указаны места — добавьте место рождения или смерти, и здесь появится карта семьи.</p>';
+    }
+    const rows = list
+      .map(
+        (item) =>
+          '<div class="place-row">' +
+            '<div class="place-row__title">' + attr(item.name) + '</div>' +
+            '<div class="place-row__meta">' +
+              (item.births ? 'рождений: ' + item.births : '') +
+              (item.births && item.deaths ? ' · ' : '') +
+              (item.deaths ? 'смертей: ' + item.deaths : '') +
+            '</div>' +
+            '<button type="button" class="chip" data-place="' + attr(item.name) + '">кто</button>' +
+          '</div>'
+      )
+      .join('');
+
+    return (
+      '<div class="view__tools">' +
+        '<button type="button" class="btn btn--primary" id="placesMapBtn">Показать на карте</button>' +
+        '<span class="view__hint" style="margin:0">Карту и координаты загружает OpenStreetMap при первом открытии</span>' +
+      '</div>' +
+      '<div id="placesMap"></div>' +
+      '<p class="view__subtitle">Всего мест: ' + list.length + '</p>' +
+      '<div class="place-list">' + rows + '</div>'
+    );
+  }
+
+  async function showPlacesMap() {
+    const container = document.getElementById('placesMap');
+    if (!container) return;
+    container.innerHTML = '<p class="view__hint">Загружаю карту…</p>';
+
+    let L;
+    try {
+      L = await loadLeaflet();
+    } catch (e) {
+      container.innerHTML =
+        '<p class="view__hint">Карта недоступна: CDN Leaflet заблокирован или нет интернета. Список мест ниже работает и без карты.</p>';
+      return;
+    }
+
+    const list = I.places(state.family.persons).slice(0, 15);
+    const cache = geoCache();
+    const points = [];
+
+    for (const place of list) {
+      container.innerHTML =
+        '<p class="view__hint">Ищу на карте: ' + attr(place.name) + '…</p>';
+      try {
+        const point = await geocode(place.name, cache);
+        if (point) points.push({ lat: point.lat, lon: point.lon, place: place });
+      } catch (e) {
+        /* одно место не нашлось — пропускаем */
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+    }
+
+    if (!points.length) {
+      container.innerHTML =
+        '<p class="view__hint">Не удалось найти эти места на карте — проверьте написание в карточках.</p>';
+      return;
+    }
+
+    container.innerHTML = '<div id="mapBox" class="map"></div>';
+    const map = L.map('mapBox', { scrollWheelZoom: true });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 12,
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    const markers = points.map((point) => {
+      const marker = L.marker([point.lat, point.lon]).addTo(map);
+      marker.bindPopup(
+        '<b>' + attr(point.place.name) + '</b><br>рождений: ' + point.place.births +
+          ', смертей: ' + point.place.deaths
+      );
+      return marker;
+    });
+
+    if (markers.length === 1) {
+      map.setView(markers[0].getLatLng(), 8);
+    } else {
+      map.fitBounds(L.featureGroup(markers).getBounds().pad(0.25));
+    }
+    setTimeout(() => map.invalidateSize(), 120);
+  }
+
+  /* ── Печать и SVG ────────────────────────────────────────────── */
+
+  function printTree() {
+    if (state.section !== 'tree') openSection('tree');
+    document.body.classList.add('is-printing');
+
+    const bounds = state.tree.bounds;
+    const pageWidth = 1120;
+    const scale = Math.min(1, pageWidth / Math.max(1, bounds.width));
+    els.world.style.transformOrigin = '0 0';
+    els.world.style.transform = 'translate(0px, 0px) scale(' + scale + ')';
+
+    const restore = () => {
+      if (!document.body.classList.contains('is-printing')) return;
+      document.body.classList.remove('is-printing');
+      els.world.style.transformOrigin = '';
+      applyView();
+    };
+    window.addEventListener('afterprint', restore, { once: true });
+    setTimeout(restore, 2500);
+
+    window.print();
+  }
+
+  function downloadSvg() {
+    const svg = I.treeToSvg(state.tree, { title: state.family.title || 'Семейное древо' });
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'drevo-' + new Date().toISOString().slice(0, 10) + '.svg';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('SVG скачан — откройте его и распечатайте в PDF');
+  }
+
+  /* ── Семейные истории ────────────────────────────────────────── */
+
+  function renderStoriesSection() {
+    if (state.mode !== 'remote') {
+      return (
+        '<p class="view__hint">Истории хранятся в облаке, чтобы их видели все родные.</p>' +
+        '<p class="view__hint">Сейчас локальный режим — подключите Supabase (public/js/config.js), и раздел заработает.</p>'
+      );
+    }
+
+    if (!state.storiesLoaded) {
+      loadStories();
+      return '<p class="view__hint">Загружаю истории…</p>';
+    }
+
+    const canAdd = canEdit();
+    const list = state.stories.length
+      ? state.stories
+          .map((story) => {
+            const person = story.personId ? personById(story.personId) : null;
+            const date = story.updatedAt ? String(story.updatedAt).slice(0, 10) : '';
+            return (
+              '<article class="story">' +
+                '<div class="story__head">' +
+                  '<h3 class="story__title">' + attr(story.title || 'Без заголовка') + '</h3>' +
+                  '<span class="story__meta">' +
+                    (person ? attr(nameOf(person)) + ' · ' : '') + attr(date) +
+                  '</span>' +
+                '</div>' +
+                '<p class="story__body">' + attr(story.body) + '</p>' +
+                (canAdd
+                  ? '<div class="story__actions">' +
+                    '<button type="button" class="btn" data-story-edit="' + attr(story.id) + '">Изменить</button>' +
+                    '</div>'
+                  : '') +
+              '</article>'
+            );
+          })
+          .join('')
+      : '<p class="view__hint">Пока нет историй. Запишите то, что помните: как познакомились, где жили, кем работали, семейные шутки.</p>';
+
+    return (
+      (canAdd
+        ? '<div class="view__tools"><button type="button" class="btn btn--primary" data-story-new="1">＋ Новая история</button></div>'
+        : '') +
+      list
+    );
+  }
+
+  async function loadStories() {
+    if (state.mode !== 'remote' || !state.treeId) return;
+    try {
+      state.stories = await Api.stories(state.treeId);
+    } catch (error) {
+      state.stories = [];
+      toast('Не удалось загрузить истории: ' + error.message);
+    }
+    state.storiesLoaded = true;
+    if (state.section === 'stories') renderSection();
+  }
+
+  function openStoryForm(story) {
+    if (!canEdit()) {
+      toast('Режим «Только просмотр»: изменения недоступны');
+      return;
+    }
+    state.storyEdit = story || null;
+    els.storyTitle.textContent = story ? 'Изменить историю' : 'Новая история';
+    els.storyError.hidden = true;
+    els.storyForm.reset();
+
+    const options = state.family.persons
+      .slice()
+      .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'ru'))
+      .map(
+        (person) =>
+          '<option value="' + attr(person.id) + '"' +
+          (story && story.personId === person.id ? ' selected' : '') + '>' + attr(nameOf(person)) + '</option>'
+      )
+      .join('');
+    els.storyForm.elements.person.innerHTML =
+      '<option value="">— без привязки к человеку —</option>' + options;
+
+    if (story) {
+      els.storyForm.elements.title.value = story.title || '';
+      els.storyForm.elements.body.value = story.body || '';
+      els.storyForm.elements.person.value = story.personId || '';
+    }
+
+    els.storyDelete.hidden = !story;
+    els.storyModal.hidden = false;
+    requestAnimationFrame(() => els.storyForm.elements.title.focus());
+  }
+
+  function closeStoryForm() {
+    els.storyModal.hidden = true;
+    state.storyEdit = null;
+  }
+
+  async function onStorySubmit(event) {
+    event.preventDefault();
+    const form = els.storyForm;
+    const title = form.elements.title.value.trim();
+    const body = form.elements.body.value.trim();
+    if (!title && !body) {
+      els.storyError.textContent = 'Нужен заголовок или текст истории.';
+      els.storyError.hidden = false;
+      return;
+    }
+
+    const story = {
+      id: state.storyEdit ? state.storyEdit.id : null,
+      title: title,
+      body: body,
+      personId: form.elements.person.value
+    };
+
+    try {
+      await Api.saveStory(state.treeId, story);
+      closeStoryForm();
+      state.storiesLoaded = false;
+      await loadStories();
+      toast('История сохранена');
+    } catch (error) {
+      els.storyError.textContent = error.message;
+      els.storyError.hidden = false;
+    }
+  }
+
+  async function removeStory(story) {
+    if (!story) return;
+    if (!window.confirm('Удалить историю «' + (story.title || 'Без заголовка') + '»?')) return;
+    try {
+      await Api.deleteStory(state.treeId, story.id);
+      closeStoryForm();
+      state.storiesLoaded = false;
+      await loadStories();
+      toast('История удалена');
+    } catch (error) {
+      els.storyError.textContent = error.message;
+      els.storyError.hidden = false;
+    }
+  }
+
+  /* ── Публичная карточка человека ─────────────────────────────── */
+
+  async function shareCard(personId) {
+    if (state.mode !== 'remote') {
+      toast('Ссылка на карточку работает в облачном режиме');
+      return;
+    }
+    try {
+      const result = await Api.sharePerson(state.treeId, personId, 30);
+      const copied = await copyText(result.url);
+      if (!copied) {
+        window.prompt('Скопируйте ссылку на карточку (действует 30 дней):', result.url);
+      }
+      toast(copied ? 'Ссылка на карточку скопирована (30 дней)' : 'Ссылка на карточку создана');
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  function renderPublicCard(card) {
+    const person = card.person || {};
+    const name = [person.first, person.last].filter(Boolean).join(' ') || 'Без имени';
+    const years = I.yearsText(person) || '';
+    const initials = I.initials(person);
+    const typeLabel = (type) =>
+      type === 'adoptive' ? 'усыновление' : type === 'foster' ? 'неродной' : type === 'divorced' ? 'развелись' : type === 'partners' ? 'партнёры' : '';
+    const group = (title, list) =>
+      list && list.length
+        ? '<p class="section-title">' + title + '</p><div class="chips">' +
+          list
+            .map(
+              (item) =>
+                '<span class="chip chip--muted">' + attr(item.name) +
+                (item.years ? ' · ' + attr(item.years) : '') +
+                (typeLabel(item.type) ? ' · ' + typeLabel(item.type) : '') +
+                '</span>'
+            )
+            .join('') +
+          '</div>'
+        : '';
+
+    return (
+      '<div class="public-card__box">' +
+        '<p class="public-card__tree">' + attr(card.treeTitle || 'Семейное древо') + '</p>' +
+        '<div class="person-head">' +
+          '<div class="person-head__avatar' + (person.sex === 'f' ? ' person-head__avatar--f' : '') + '">' +
+            attr(initials) +
+          '</div>' +
+          '<div>' +
+            '<h1 class="public-card__name">' + attr(name) + '</h1>' +
+            '<p class="public-card__years">' + attr(years) + '</p>' +
+            (person.maiden ? '<p class="person-head__maiden">дев. ' + attr(person.maiden) + '</p>' : '') +
+          '</div>' +
+        '</div>' +
+        '<dl class="facts">' +
+          fact('Рождение', [person.birth, person.birthPlace].filter(Boolean).join(' · ')) +
+          fact('Смерть', [person.death, person.deathPlace].filter(Boolean).join(' · ')) +
+        '</dl>' +
+        (person.bio ? '<p class="section-title">О человеке</p><p class="bio">' + attr(person.bio) + '</p>' : '') +
+        group('Родители', card.parents) +
+        group('Супруги', card.spouses) +
+        group('Дети', card.children) +
+        '<div class="public-card__actions">' +
+          '<button type="button" class="btn btn--primary" id="publicCardClose">Открыть своё древо</button>' +
+        '</div>' +
+        '<p class="screen__hint">Карточка открыта по ссылке и действует до ' +
+          attr(String(card.expiresAt || '').slice(0, 10)) + '</p>' +
+      '</div>'
+    );
+  }
+
+  async function showPublicCard(token) {
+    els.publicCard.hidden = false;
+    els.publicCard.innerHTML = '<div class="public-card__box"><p class="view__hint">Загружаю карточку…</p></div>';
+
+    try {
+      const card = await Api.publicCard(token);
+      els.publicCard.innerHTML = renderPublicCard(card);
+    } catch (error) {
+      els.publicCard.innerHTML =
+        '<div class="public-card__box">' +
+        '<h2 class="public-card__name">Ссылка недоступна</h2>' +
+        '<p class="view__hint">' + attr(error.message) + '</p>' +
+        '<div class="public-card__actions"><button type="button" class="btn btn--primary" id="publicCardClose">Открыть своё древо</button></div>' +
+        '</div>';
+    }
+
+    const close = document.getElementById('publicCardClose');
+    if (close) {
+      close.addEventListener('click', () => {
+        els.publicCard.hidden = true;
+        cleanInviteUrl();
+      });
+    }
   }
 
   /* ── Тема ────────────────────────────────────────────────────── */
@@ -1762,9 +2256,16 @@
       /* ниже — запасной вариант */
     }
     try {
-      els.inviteUrl.focus();
-      els.inviteUrl.select();
-      return document.execCommand('copy');
+      const area = document.createElement('textarea');
+      area.value = value;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.focus();
+      area.select();
+      const ok = document.execCommand('copy');
+      area.remove();
+      return ok;
     } catch (e) {
       return false;
     }
@@ -1860,9 +2361,55 @@
       }
       if (action === 'edit') openForm({ mode: 'edit', personId: id });
       else if (action === 'delete') deletePerson(id);
-      else if (action.indexOf('add-') === 0) {
+      else if (action === 'set-self') {
+        state.selfId = id;
+        try {
+          localStorage.setItem('drevo.self', id);
+        } catch (e) {
+          /* ignore */
+        }
+        renderPanel();
+        toast('Теперь родство считается от ' + nameOf(personById(id)));
+      } else if (action === 'share-person') {
+        shareCard(id);
+      } else if (action.indexOf('add-') === 0) {
         openForm({ mode: 'create', kind: action.replace('add-', ''), anchorId: id });
       }
+    });
+
+    els.panelBody.addEventListener('change', (event) => {
+      const parentSelect = event.target.closest('[data-parent-type]');
+      const spouseSelect = event.target.closest('[data-spouse-type]');
+      if (!parentSelect && !spouseSelect) return;
+
+      const person = personById(state.selectedId);
+      if (!person || !canEdit()) return;
+      pushHistory();
+
+      if (parentSelect) {
+        const targetId = parentSelect.dataset.parentType;
+        person.parentTypes = person.parentTypes || {};
+        if (parentSelect.value === 'blood') delete person.parentTypes[targetId];
+        else person.parentTypes[targetId] = parentSelect.value;
+      } else {
+        const targetId = spouseSelect.dataset.spouseType;
+        const value = spouseSelect.value;
+        person.spouseTypes = person.spouseTypes || {};
+        if (value === 'married') delete person.spouseTypes[targetId];
+        else person.spouseTypes[targetId] = value;
+
+        const partner = personById(targetId);
+        if (partner) {
+          partner.spouseTypes = partner.spouseTypes || {};
+          if (value === 'married') delete partner.spouseTypes[person.id];
+          else partner.spouseTypes[person.id] = value;
+        }
+      }
+
+      save();
+      render();
+      renderPanel();
+      toast('Тип связи сохранён');
     });
 
     $('#panelClose').addEventListener('click', () => select(null));
@@ -2099,6 +2646,32 @@
 
     els.form.elements.alive.addEventListener('change', syncAliveFields);
 
+    /* карта мест, печать, SVG */
+    els.viewBody.addEventListener('click', (event) => {
+      if (event.target.closest('[data-story-new]')) {
+        openStoryForm(null);
+        return;
+      }
+      const editButton = event.target.closest('[data-story-edit]');
+      if (editButton) {
+        const story = state.stories.find((item) => item.id === editButton.dataset.storyEdit);
+        if (story) openStoryForm(story);
+        return;
+      }
+      if (!event.target.closest('#placesMapBtn')) return;
+      showPlacesMap();
+    });
+
+    els.storyForm.addEventListener('submit', onStorySubmit);
+    $('#storyCancel').addEventListener('click', closeStoryForm);
+    els.storyModal.addEventListener('click', (event) => {
+      if (event.target === els.storyModal) closeStoryForm();
+    });
+    els.storyDelete.addEventListener('click', () => removeStory(state.storyEdit));
+
+    $('#btnPrint').addEventListener('click', printTree);
+    $('#btnSvg').addEventListener('click', downloadSvg);
+
     /* роль (локальный режим) и тема */
     els.roleSelect.addEventListener('change', () => {
       if (state.mode !== 'local') return;
@@ -2139,6 +2712,7 @@
 
       if (event.key === 'Escape') {
         if (!els.shareModal.hidden) closeShare();
+        else if (!els.storyModal.hidden) closeStoryForm();
         else if (!els.accountMenu.hidden) els.accountMenu.hidden = true;
         else if (!els.modal.hidden) closeForm();
         else if (state.section !== 'tree') openSection('tree');
@@ -2190,6 +2764,18 @@
   async function boot() {
     const inviteToken = readInviteToken();
     if (inviteToken) state.inviteToken = inviteToken;
+
+    // ссылка на публичную карточку человека: открывается без входа
+    let cardToken = null;
+    try {
+      cardToken = new URLSearchParams(location.search).get('card');
+    } catch (e) {
+      cardToken = null;
+    }
+    if (cardToken && Api.ready()) {
+      showPublicCard(cardToken);
+      return;
+    }
 
     if (location.protocol === 'file:' || !Api.ready()) {
       startLocal(
@@ -2254,6 +2840,11 @@
   function init() {
     applyTheme(readTheme());
     state.family = { title: 'Семейное древо', persons: [] };
+    try {
+      state.selfId = localStorage.getItem('drevo.self') || null;
+    } catch (e) {
+      state.selfId = null;
+    }
     bindEvents();
     applyMode();
     boot();

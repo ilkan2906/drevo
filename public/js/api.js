@@ -267,16 +267,40 @@
         deathPlace: row.death_place || '',
         bio: row.bio || '',
         parents: [],
-        spouses: []
+        spouses: [],
+        parentTypes: {},
+        spouseTypes: {}
       });
     }
     for (const rel of relations || []) {
       const person = map.get(rel.person_id);
       if (!person || !map.has(rel.relative_id)) continue;
-      const list = rel.kind === 'parent' ? person.parents : person.spouses;
-      if (list.indexOf(rel.relative_id) === -1) list.push(rel.relative_id);
+      if (rel.kind === 'parent') {
+        if (person.parents.indexOf(rel.relative_id) === -1) person.parents.push(rel.relative_id);
+        if (rel.relation_type && rel.relation_type !== 'blood') {
+          person.parentTypes[rel.relative_id] = rel.relation_type;
+        }
+      } else if (rel.kind === 'spouse') {
+        if (person.spouses.indexOf(rel.relative_id) === -1) person.spouses.push(rel.relative_id);
+        if (rel.relation_type && rel.relation_type !== 'married') {
+          person.spouseTypes[rel.relative_id] = rel.relation_type;
+        }
+      }
     }
     return Array.from(map.values());
+  }
+
+  /** Связи уходят в базу объектами только когда тип отличается от обычного. */
+  function linksForSave(person) {
+    const parents = (person.parents || []).map((id) => {
+      const type = person.parentTypes && person.parentTypes[id];
+      return type && type !== 'blood' ? { id: id, type: type } : id;
+    });
+    const spouses = (person.spouses || []).map((id) => {
+      const type = person.spouseTypes && person.spouseTypes[id];
+      return type && type !== 'married' ? { id: id, type: type } : id;
+    });
+    return { parents: parents, spouses: spouses };
   }
 
   async function getTree(id) {
@@ -284,7 +308,7 @@
     const [rows, persons, relations, members] = await Promise.all([
       request('/rest/v1/trees?id=eq.' + treeId + '&select=id,title,version,owner_id'),
       request('/rest/v1/persons?tree_id=eq.' + treeId + '&select=*&order=position.asc'),
-      request('/rest/v1/relations?tree_id=eq.' + treeId + '&select=person_id,relative_id,kind'),
+      request('/rest/v1/relations?tree_id=eq.' + treeId + '&select=person_id,relative_id,kind,relation_type'),
       rpc('tree_members_list', { p_tree: id })
     ]);
 
@@ -303,10 +327,19 @@
   }
 
   async function saveTree(id, version, persons) {
+    const payload = (persons || []).map((person) => {
+      const links = linksForSave(person);
+      return Object.assign({}, person, {
+        parents: links.parents,
+        spouses: links.spouses,
+        parentTypes: undefined,
+        spouseTypes: undefined
+      });
+    });
     const next = await rpc('save_tree_content', {
       p_tree: id,
       p_version: version,
-      p_persons: persons
+      p_persons: payload
     });
     return { ok: true, version: Number(next) };
   }
@@ -366,6 +399,59 @@
     return rpc('accept_invite', { p_token: token });
   }
 
+  /* ── Истории ────────────────────────────────────────────────── */
+
+  async function stories(treeId) {
+    const rows =
+      (await request(
+        '/rest/v1/stories?tree_id=eq.' + encodeURIComponent(treeId) +
+          '&select=id,person_id,title,body,updated_at&order=updated_at.desc'
+      )) || [];
+    return rows.map((row) => ({
+      id: row.id,
+      personId: row.person_id || '',
+      title: row.title || '',
+      body: row.body || '',
+      updatedAt: row.updated_at
+    }));
+  }
+
+  async function saveStory(treeId, story) {
+    return rpc('save_story', {
+      p_tree: treeId,
+      p_id: story.id || null,
+      p_title: story.title || '',
+      p_body: story.body || '',
+      p_person: story.personId || ''
+    });
+  }
+
+  async function deleteStory(treeId, storyId) {
+    return rpc('delete_story', { p_tree: treeId, p_id: storyId });
+  }
+
+  /* ── Публичная карточка человека ────────────────────────────── */
+
+  async function sharePerson(treeId, personId, days) {
+    const result = await rpc('share_person', {
+      p_tree: treeId,
+      p_person: personId,
+      p_days: days || 30
+    });
+    const base = new URL('.', location.href).href;
+    return { token: result.token, expiresAt: result.expiresAt, url: base + '?card=' + result.token };
+  }
+
+  async function publicCard(token) {
+    const card = await rpc('public_card', { p_token: token });
+    if (!card) throw new ApiError(404, 'Ссылка не найдена или истекла');
+    return card;
+  }
+
+  async function revokeShare(treeId, token) {
+    return rpc('revoke_person_share', { p_tree: treeId, p_token: token });
+  }
+
   global.DrevoApi = {
     ApiError: ApiError,
     ready: ready,
@@ -383,6 +469,12 @@
     removeMember: removeMember,
     createInvite: createInvite,
     inviteInfo: inviteInfo,
-    acceptInvite: acceptInvite
+    acceptInvite: acceptInvite,
+    stories: stories,
+    saveStory: saveStory,
+    deleteStory: deleteStory,
+    sharePerson: sharePerson,
+    publicCard: publicCard,
+    revokeShare: revokeShare
   };
 })(window);

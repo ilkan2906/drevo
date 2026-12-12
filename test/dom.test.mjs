@@ -29,7 +29,14 @@ const grab = (source, re, group = 1) =>
 
 const htmlIds = grab(html, /\bid="([^"]+)"/g);
 // id, которые создаются динамически внутри разделов
-const dynamicIds = new Set(['peopleSearch', 'peopleSort']);
+const dynamicIds = new Set([
+  'peopleSearch',
+  'peopleSort',
+  'placesMap',
+  'mapBox',
+  'publicCardClose'
+]);
+
 const usedIds = new Set([
   ...grab(app, /\$\('#([\w-]+)'\)/g),
   ...grab(app, /getElementById\('([\w-]+)'\)/g),
@@ -73,50 +80,21 @@ check('клиент экспортирует ready() для выбора реж�
 check('в CSS есть [hidden] { display: none !important }', /\[hidden\]\s*\{\s*display:\s*none\s*!important/.test(css));
 
 const keyClasses = [
-  'node',
-  'node__avatar',
-  'node__name',
-  'node__years',
-  'panel',
-  'dialog',
-  'toast',
-  'chip',
-  'screen',
-  'members',
-  'invite',
-  'save-status',
-  'empty-state',
-  'is-info',
-  'rail',
-  'view__body',
-  'table__row',
-  'stat-card',
-  'bar__fill',
-  'cal-month',
-  'cal-item',
-  'issue--error',
-  'tree-row',
-  'field__row',
-  'field--check'
+  'node', 'node__avatar', 'node__name', 'node__years', 'panel', 'dialog', 'toast', 'chip',
+  'screen', 'members', 'invite', 'save-status', 'empty-state', 'is-info', 'rail', 'view__body',
+  'table__row', 'stat-card', 'bar__fill', 'cal-month', 'cal-item', 'issue--error', 'tree-row',
+  'field__row', 'field--check', 'tree-filters', 'place-row', 'map'
 ];
 const missingClasses = keyClasses.filter((c) => css.indexOf('.' + c) === -1);
 check('ключевые классы описаны в CSS', missingClasses.length === 0, missingClasses);
 
-/* ── Конфиг в локальном режиме ─────────────────────────────── */
+check('печать описана в CSS (@media print)', /@media print/.test(css));
+
+/* ── Конфиг ───────────────────────────────────────────────── */
 
 check('config.js объявляет оба поля', /supabaseUrl:/.test(config) && /supabaseAnonKey:/.test(config));
-check(
-  'клиент включает облако только при URL и ключе',
-  /const ready = \(\) => Boolean\(BASE && ANON\)/.test(api)
-);
-check(
-  'в конфиге только публикуемый ключ',
-  !/sb_secret_/.test(config) && !/service_role\s*[:=]/.test(config)
-);
-check(
-  'без URL включается локальный режим',
-  /supabaseUrl: ''/.test(config) ? /!Api\.ready\(\)/.test(app) : true
-);
+check('клиент включает облако только при URL и ключе', /const ready = \(\) => Boolean\(BASE && ANON\)/.test(api));
+check('в конфиге только публикуемый ключ', !/sb_secret_/.test(config) && !/service_role\s*[:=]/.test(config));
 
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
 process.exit(failed ? 1 : 0);

@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Древо семьи</title>
+<meta name="description" content="Семейное дерево с доступом для родных: редакторы добавляют людей, остальные смотрят.">
+<meta name="theme-color" content="#2f7d63">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand__mark" aria-hidden="true">Д</span>
+    <div class="brand__info">
+      <h1 class="brand__title" id="treeTitle" title="Название древа">Семейное древо</h1>
+      <p class="brand__sub" id="stats">—</p>
+    </div>
+  </div>
+
+  <div class="tree-switcher" id="treeSwitcher" hidden>
+    <select id="treeSelect" aria-label="Выбор древа"></select>
+    <button class="icon-btn" id="btnNewTree" title="Создать новое древо" aria-label="Новое древо">＋</button>
+  </div>
+
+  <div class="search">
+    <input id="search" type="search" placeholder="Поиск: имя, фамилия, год" autocomplete="off" aria-label="Поиск по древу">
+    <div class="search__results" id="searchResults" hidden></div>
+  </div>
+
+  <div class="tools">
+    <span class="save-status" id="saveStatus" hidden></span>
+
+    <label class="role" id="roleBox">
+      <span class="role__label">Доступ</span>
+      <select id="roleSelect" aria-label="Роль (демо-режим)">
+        <option value="editor">Редактор</option>
+        <option value="viewer">Только просмотр</option>
+      </select>
+    </label>
+    <span class="role role--badge" id="roleBadge" hidden></span>
+
+    <button class="icon-btn" id="btnShare" hidden title="Доступ к древу и приглашения" aria-label="Доступ к древу">👥</button>
+    <button class="icon-btn" id="btnTheme" title="Светлая / тёмная тема" aria-label="Тема">◐</button>
+    <button class="icon-btn" id="btnFit" title="Показать всё дерево" aria-label="Показать всё дерево">⤢</button>
+    <button class="icon-btn" id="btnExport" title="Скачать дерево в JSON" aria-label="Экспорт">⭳</button>
+    <button class="icon-btn" id="btnImport" title="Загрузить дерево из JSON" aria-label="Импорт">⭱</button>
+    <button class="icon-btn" id="btnReset" title="Загрузить пример семьи" aria-label="Пример семьи">⟲</button>
+
+    <button class="account" id="btnAccount" hidden aria-label="Аккаунт">
+      <span class="account__avatar" id="accountAvatar">?</span>
+    </button>
+  </div>
+
+  <div class="account-menu" id="accountMenu" hidden>
+    <p class="account-menu__name" id="accountName">—</p>
+    <p class="account-menu__email" id="accountEmail">—</p>
+    <button type="button" class="btn btn--block" id="btnLogout">Выйти</button>
+    <p class="account-menu__hint">Пароль хранится в виде хеша, древо видят только приглашённые.</p>
+  </div>
+</header>
+
+<main class="layout">
+  <nav class="rail" id="rail" aria-label="Разделы">
+    <button class="rail__btn is-active" data-view="tree" title="Древо" aria-label="Древо">🌳<span>Древо</span></button>
+    <button class="rail__btn" data-view="people" title="Люди" aria-label="Люди">👤<span>Люди</span></button>
+    <button class="rail__btn" data-view="stats" title="Статистика" aria-label="Статистика">📊<span>Статистика</span></button>
+    <button class="rail__btn" data-view="calendar" title="Календарь" aria-label="Календарь">📅<span>Календарь</span></button>
+    <button class="rail__btn" data-view="places" title="Места" aria-label="Места">🗺<span>Места</span></button>
+    <button class="rail__btn" data-view="check" title="Проверка древа" aria-label="Проверка древа">✅<span>Проверка</span></button>
+    <button class="rail__btn" data-view="trees" title="Мои деревья" aria-label="Мои деревья">🗂<span>Деревья</span></button>
+  </nav>
+
+  <section class="canvas" id="canvas">
+    <div class="world" id="world">
+      <svg class="links" id="links" aria-hidden="true"></svg>
+      <div class="nodes" id="nodes"></div>
+    </div>
+
+    <div class="tree-filters" id="treeFilters" hidden>
+      <button type="button" class="chip is-active" data-tree-filter="all">Все</button>
+      <button type="button" class="chip" data-tree-filter="alive">Живые</button>
+      <button type="button" class="chip" data-tree-filter="dead">Умершие</button>
+      <select class="view__select tree-filters__surname" id="treeSurname" aria-label="Фамилия">
+        <option value="">Все фамилии</option>
+      </select>
+      <button type="button" class="chip" id="treeBranch" hidden>Только ветка</button>
+      <button type="button" class="chip chip--muted" id="treeReset" hidden>Сбросить</button>
+      <span class="tree-filters__count" id="treeCount"></span>
+    </div>
+
+    <div class="zoombar">
+      <button class="icon-btn" data-zoom="in" title="Приблизить" aria-label="Приблизить">＋</button>
+      <button class="icon-btn" data-zoom="out" title="Отдалить" aria-label="Отдалить">−</button>
+      <button class="icon-btn" data-zoom="fit" title="Показать всё" aria-label="Показать всё">⤢</button>
+      <button class="icon-btn" id="btnPrint" title="Печать / PDF" aria-label="Печать">🖨</button>
+      <button class="icon-btn" id="btnSvg" title="Скачать дерево в SVG" aria-label="Скачать SVG">⭳</button>
+    </div>
+
+    <p class="hint">Колесо мыши — масштаб · перетаскивание — сдвиг · двойной клик по фону — новый человек</p>
+
+    <div class="empty-state" id="emptyState" hidden>
+      <h2 class="empty-state__title">В древе пока никого нет</h2>
+      <p class="empty-state__text">Добавьте первого человека — себя или самого старшего родственника.</p>
+      <div class="empty-state__actions">
+        <button type="button" class="btn btn--primary" id="btnEmptyAdd">Добавить человека</button>
+        <button type="button" class="btn" id="btnEmptyDemo">Загрузить пример семьи</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="viewPanel" hidden>
+    <div class="view__head">
+      <h2 class="view__title" id="viewTitle">Люди</h2>
+      <button class="icon-btn" id="viewClose" aria-label="Вернуться к древу">×</button>
+    </div>
+    <div class="view__body" id="viewBody"></div>
+  </section>
+
+  <aside class="panel" id="panel" hidden aria-label="Карточка человека">
+    <div class="panel__head">
+      <h2 class="panel__title" id="panelTitle">Человек</h2>
+      <button class="icon-btn" id="panelClose" aria-label="Закрыть">×</button>
+    </div>
+    <div class="panel__body" id="panelBody"></div>
+  </aside>
+</main>
+
+<!-- Карточка человека: создать / изменить -->
+<div class="modal" id="modal" hidden>
+  <form class="dialog" id="personForm" novalidate>
+    <h2 class="dialog__title" id="dialogTitle">Новый человек</h2>
+    <p class="dialog__hint" id="linkHint"></p>
+
+    <div class="grid">
+      <label class="field">
+        <span>Имя</span>
+        <input name="first" required autocomplete="off" maxlength="120">
+      </label>
+      <label class="field">
+        <span>Фамилия</span>
+        <input name="last" autocomplete="off" maxlength="120">
+      </label>
+      <label class="field">
+        <span>Девичья фамилия</span>
+        <input name="maiden" autocomplete="off" maxlength="120">
+      </label>
+      <label class="field">
+        <span>Пол</span>
+        <select name="sex">
+          <option value="m">Мужской</option>
+          <option value="f">Женский</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Дата рождения</span>
+        <div class="field__row">
+          <input name="birth" placeholder="12.03.1901" autocomplete="off" maxlength="60">
+          <select name="birthPrecision" aria-label="Точность даты рождения" title="Точность даты рождения">
+            <option value="exact">точно</option>
+            <option value="about">≈ около</option>
+            <option value="before">до</option>
+            <option value="after">после</option>
+          </select>
+        </div>
+      </label>
+      <label class="field">
+        <span>Место рождения</span>
+        <input name="birthPlace" autocomplete="off" maxlength="200">
+      </label>
+      <label class="field field--check field--wide">
+        <input type="checkbox" name="alive" id="personAlive" checked>
+        <span>Жив(а) — дата смерти неизвестна</span>
+      </label>
+      <label class="field">
+        <span>Дата смерти</span>
+        <div class="field__row">
+          <input name="death" placeholder="02.11.1962" autocomplete="off" maxlength="60">
+          <select name="deathPrecision" aria-label="Точность даты смерти" title="Точность даты смерти">
+            <option value="exact">точно</option>
+            <option value="about">≈ около</option>
+            <option value="before">до</option>
+            <option value="after">после</option>
+          </select>
+        </div>
+      </label>
+      <label class="field">
+        <span>Место смерти</span>
+        <input name="deathPlace" autocomplete="off" maxlength="200">
+      </label>
+      <label class="field field--wide">
+        <span>Биография и заметки</span>
+        <textarea name="bio" rows="3" maxlength="5000"></textarea>
+      </label>
+    </div>
+
+    <p class="dialog__error" id="formError" hidden></p>
+
+    <div class="dialog__actions">
+      <button type="button" class="btn" id="btnCancel">Отмена</button>
+      <button type="submit" class="btn btn--primary">Сохранить</button>
+    </div>
+  </form>
+</div>
+
+<!-- Доступ к древу: участники и приглашения -->
+<div class="modal" id="shareModal" hidden>
+  <div class="dialog dialog--share">
+    <h2 class="dialog__title">Доступ к древу</h2>
+    <p class="dialog__hint" id="shareHint">Редакторы могут добавлять людей, зрители — только смотреть.</p>
+
+    <div class="members" id="membersList"></div>
+
+    <div class="invite-box" id="inviteBox">
+      <p class="section-title">Пригласить по ссылке</p>
+      <div class="invite-row">
+        <select id="inviteRole" aria-label="Роль приглашённого">
+          <option value="editor">Редактор</option>
+          <option value="viewer">Только просмотр</option>
+        </select>
+        <button type="button" class="btn btn--primary" id="btnCreateInvite">Создать ссылку</button>
+      </div>
+      <div class="invite-link" id="inviteLink" hidden>
+        <input id="inviteUrl" readonly aria-label="Ссылка-приглашение">
+        <button type="button" class="btn" id="btnCopyInvite">Копировать</button>
+      </div>
+      <p class="dialog__hint">Ссылка действует 7 дней. Перешедший войдёт в аккаунт и сразу получит выбранную роль.</p>
+    </div>
+
+    <div class="dialog__actions dialog__actions--split">
+      <button type="button" class="btn btn--danger" id="btnDeleteTree" hidden>Удалить древо</button>
+      <button type="button" class="btn" id="btnShareClose">Готово</button>
+    </div>
+  </div>
+</div>
+
+<!-- Вход и регистрация -->
+<div class="screen" id="authScreen" hidden>
+  <div class="screen__card">
+    <div class="screen__brand">
+      <span class="brand__mark" aria-hidden="true">Д</span>
+      <span>Древо семьи</span>
+    </div>
+
+    <div class="invite-banner" id="inviteBanner" hidden></div>
+
+    <h2 class="screen__title" id="authTitle">Вход в аккаунт</h2>
+    <p class="screen__sub" id="authSub">Общее древо для родных: одни добавляют людей, другие просто смотрят.</p>
+
+    <form id="authForm" class="auth-form" novalidate>
+      <label class="field" id="nameField" hidden>
+        <span>Как вас зовут</span>
+        <input name="name" autocomplete="name" maxlength="80" placeholder="Имя или «дядя Коля»">
+      </label>
+      <label class="field">
+        <span>E-mail</span>
+        <input name="email" type="email" autocomplete="email" required placeholder="rodstvennik@mail.ru" maxlength="254">
+      </label>
+      <label class="field">
+        <span>Пароль</span>
+        <input name="password" type="password" autocomplete="current-password" required minlength="8" placeholder="не короче 8 символов">
+      </label>
+      <p class="dialog__error" id="authError" hidden></p>
+      <button type="submit" class="btn btn--primary btn--block" id="authSubmit">Войти</button>
+    </form>
+
+    <p class="screen__switch">
+      <span id="authSwitchText">Ещё нет аккаунта?</span>
+      <button type="button" class="link-btn" id="authSwitch">Зарегистрироваться</button>
+    </p>
+    <p class="screen__hint">
+      Пароль хранится только в виде хеша. Древо видят лишь те, кого вы пригласили.
+    </p>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="importFile" accept="application/json,.json" hidden>
+
+<script src="js/demo-data.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/insights.js"></script>
+<script src="js/config.js"></script>
+<script>window.DREVO_CONFIG.supabaseUrl = "";</script>
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+  <script src="__p.js"></script>
+</body>
+</html>

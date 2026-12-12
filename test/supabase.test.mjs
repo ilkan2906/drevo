@@ -8,7 +8,12 @@ import { fileURLToPath } from 'node:url';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
-const sql = read('supabase/migrations/0001_init.sql');
+const migrationsDir = path.join(root, 'supabase/migrations');
+const migrationFiles = fs
+  .readdirSync(migrationsDir)
+  .filter((name) => name.endsWith('.sql'))
+  .sort();
+const sql = migrationFiles.map((name) => fs.readFileSync(path.join(migrationsDir, name), 'utf8')).join('\n');
 const api = read('public/js/api.js');
 const config = read('public/js/config.js');
 const html = read('public/index.html');
@@ -41,7 +46,7 @@ check('нет лишних функций без использования', un
 
 /* ── 2. RLS и права ─────────────────────────────────────────── */
 
-const tables = ['trees', 'tree_members', 'persons', 'relations', 'invites'];
+const tables = ['trees', 'tree_members', 'persons', 'relations', 'invites', 'stories'];
 const noRls = tables.filter(
   (t) => !new RegExp('alter table public\\.' + t + '\\s+enable row level security', 'i').test(sql)
 );
@@ -72,6 +77,15 @@ check(
   'приглашение читается только функцией (не таблицей)',
   /grant execute on function public\.invite_info\(uuid\) to anon, authenticated/i.test(sql)
 );
+
+check(
+  'публичные карточки закрыты таблицей и открыты только функцией',
+  /alter table public\.public_cards enable row level security/i.test(sql) &&
+    /revoke all on public\.public_cards from anon, authenticated/i.test(sql) &&
+    /grant execute on function public\.public_card\(uuid\) to anon, authenticated/i.test(sql)
+);
+
+check('типы связей есть в схеме', /relation_type text not null default 'blood'/i.test(sql));
 
 /* ── 3. Функции, меняющие данные, — security definer ────────── */
 
