@@ -34,7 +34,8 @@ const dynamicIds = new Set([
   'peopleSort',
   'placesMap',
   'mapBox',
-  'publicCardClose'
+  'publicCardClose',
+  'commentInput'
 ]);
 
 const usedIds = new Set([

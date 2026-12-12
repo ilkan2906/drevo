@@ -38,7 +38,7 @@ console.log('SQL-функции:', sqlFunctions.size, '| RPC из клиента
 const missingInSql = [...clientRpcs].filter((name) => !sqlFunctions.has(name));
 check('все RPC клиента существуют в SQL', missingInSql.length === 0, missingInSql);
 
-const allowedUnused = new Set(['tree_role']); // вызывается только внутри политик
+const allowedUnused = new Set(['tree_role', 'tree_snapshot', 'apply_persons']); // внутренние помощники
 const unusedInClient = [...sqlFunctions].filter(
   (name) => !clientRpcs.has(name) && !allowedUnused.has(name)
 );

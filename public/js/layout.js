@@ -325,11 +325,13 @@
     for (const unit of units) {
       let x = unit.centerX - ownWidth(unit) / 2;
       for (const member of unit.members) {
+        const dx = Number(member.offsetX) || 0;
+        const dy = Number(member.offsetY) || 0;
         const node = {
           id: member.id,
           person: member,
-          x: x,
-          y: rowY(unit.row),
+          x: x + dx,
+          y: rowY(unit.row) + dy,
           w: NODE_W,
           h: NODE_H,
           row: unit.row,
@@ -338,6 +340,22 @@
         nodes.push(node);
         nodeById.set(member.id, node);
         x += NODE_W + SPOUSE_GAP;
+      }
+    }
+
+    // ручные сдвиги карточек могут увести их в минус — нормализуем ось
+    let minX = 0;
+    let minY = 0;
+    for (const node of nodes) {
+      minX = Math.min(minX, node.x);
+      minY = Math.min(minY, node.y);
+    }
+    if (minX < 0 || minY < 0) {
+      const shiftX = -minX + (minX < 0 ? 24 : 0);
+      const shiftY = -minY + (minY < 0 ? 24 : 0);
+      for (const node of nodes) {
+        node.x += shiftX;
+        node.y += shiftY;
       }
     }
 
@@ -373,8 +391,10 @@
 
     for (const unit of units) {
       if (!unit.children.length) continue;
-      const px = unit.centerX;
-      const y0 = rowY(unit.row) + NODE_H;
+      const parentNodes = unit.members.map((m) => nodeById.get(m.id)).filter(Boolean);
+      if (!parentNodes.length) continue;
+      const px = parentNodes.reduce((sum, node) => sum + node.x + NODE_W / 2, 0) / parentNodes.length;
+      const y0 = parentNodes.reduce((max, node) => Math.max(max, node.y + NODE_H), 0);
       const busY = y0 + ROW_GAP / 2;
       const ids = unit.members.map((m) => m.id);
       for (const child of unit.children) {

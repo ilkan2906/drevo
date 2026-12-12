@@ -73,7 +73,9 @@
     <button class="rail__btn" data-view="calendar" title="Календарь" aria-label="Календарь">📅<span>Календарь</span></button>
     <button class="rail__btn" data-view="places" title="Места" aria-label="Места">🗺<span>Места</span></button>
     <button class="rail__btn" data-view="stories" title="Истории" aria-label="Истории">📖<span>Истории</span></button>
+    <button class="rail__btn" data-view="timeline" title="Хронология" aria-label="Хронология">🕰<span>Хронология</span></button>
     <button class="rail__btn" data-view="check" title="Проверка древа" aria-label="Проверка древа">✅<span>Проверка</span></button>
+    <button class="rail__btn" data-view="history" title="История изменений" aria-label="История изменений">🕘<span>История</span></button>
     <button class="rail__btn" data-view="trees" title="Мои деревья" aria-label="Мои деревья">🗂<span>Деревья</span></button>
   </nav>
 
@@ -91,6 +93,7 @@
         <option value="">Все фамилии</option>
       </select>
       <button type="button" class="chip" id="treeBranch" hidden>Только ветка</button>
+      <button type="button" class="chip" id="treeResetPlacement" hidden>Сбросить расстановку</button>
       <button type="button" class="chip chip--muted" id="treeReset" hidden>Сбросить</button>
       <span class="tree-filters__count" id="treeCount"></span>
     </div>
@@ -231,6 +234,13 @@
         <button type="button" class="btn" id="btnCopyInvite">Копировать</button>
       </div>
       <p class="dialog__hint">Ссылка действует 7 дней. Перешедший войдёт в аккаунт и сразу получит выбранную роль.</p>
+
+      <p class="section-title">Публичный просмотр</p>
+      <label class="field field--check">
+        <input type="checkbox" id="privacyLiving">
+        <span>Скрывать даты живых от зрителей</span>
+      </label>
+      <button type="button" class="btn btn--block" id="btnShareTree">Создать ссылку на всё древо</button>
     </div>
 
     <div class="dialog__actions dialog__actions--split">
@@ -308,6 +318,48 @@
         <button type="button" class="btn" id="storyCancel">Отмена</button>
         <button type="submit" class="btn btn--primary">Сохранить</button>
       </span>
+    </div>
+  </form>
+</div>
+
+<div class="modal" id="eventModal" hidden>
+  <form class="dialog" id="eventForm" novalidate>
+    <h2 class="dialog__title" id="eventTitle">Новое событие</h2>
+    <p class="dialog__hint" id="eventHint"></p>
+    <div class="grid">
+      <label class="field">
+        <span>Что произошло</span>
+        <select name="kind">
+          <option value="birth">Рождение</option>
+          <option value="baptism">Крещение</option>
+          <option value="marriage">Брак</option>
+          <option value="divorce">Развод</option>
+          <option value="move">Переезд</option>
+          <option value="education">Обучение</option>
+          <option value="service">Служба</option>
+          <option value="work">Работа</option>
+          <option value="death">Смерть</option>
+          <option value="burial">Похороны</option>
+          <option value="other">Другое</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Дата</span>
+        <input name="date" placeholder="12.06.1950" maxlength="60">
+      </label>
+      <label class="field field--wide">
+        <span>Место</span>
+        <input name="place" maxlength="200">
+      </label>
+      <label class="field field--wide">
+        <span>Заметка</span>
+        <textarea name="note" rows="2" maxlength="1000"></textarea>
+      </label>
+    </div>
+    <p class="dialog__error" id="eventError" hidden></p>
+    <div class="dialog__actions">
+      <button type="button" class="btn" id="eventCancel">Отмена</button>
+      <button type="submit" class="btn btn--primary">Сохранить</button>
     </div>
   </form>
 </div>

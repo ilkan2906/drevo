@@ -506,6 +506,107 @@
     return { token: result.token, expiresAt: result.expiresAt, url: base + '?card=' + result.token };
   }
 
+  /* ── События ────────────────────────────────────────────────── */
+
+  async function events(treeId) {
+    const rows =
+      (await request(
+        '/rest/v1/events?tree_id=eq.' + encodeURIComponent(treeId) +
+          '&select=id,person_id,kind,date_text,place,note&order=created_at'
+      )) || [];
+    return rows.map((row) => ({
+      id: row.id,
+      personId: row.person_id,
+      kind: row.kind || 'other',
+      date: row.date_text || '',
+      place: row.place || '',
+      note: row.note || ''
+    }));
+  }
+
+  async function saveEvent(treeId, event) {
+    return rpc('save_event', {
+      p_tree: treeId,
+      p_id: event.id || null,
+      p_person: event.personId || '',
+      p_kind: event.kind || 'other',
+      p_date: event.date || '',
+      p_place: event.place || '',
+      p_note: event.note || ''
+    });
+  }
+
+  async function deleteEvent(treeId, eventId) {
+    return rpc('delete_event', { p_tree: treeId, p_id: eventId });
+  }
+
+  /* ── Комментарии ────────────────────────────────────────────── */
+
+  async function comments(treeId) {
+    const rows =
+      (await request(
+        '/rest/v1/comments?tree_id=eq.' + encodeURIComponent(treeId) +
+          '&select=id,person_id,body,author_id,created_at&order=created_at'
+      )) || [];
+    return rows.map((row) => ({
+      id: row.id,
+      personId: row.person_id,
+      body: row.body || '',
+      authorId: row.author_id,
+      createdAt: row.created_at
+    }));
+  }
+
+  async function saveComment(treeId, personId, body) {
+    return rpc('save_comment', { p_tree: treeId, p_person: personId, p_body: body });
+  }
+
+  async function deleteComment(treeId, commentId) {
+    return rpc('delete_comment', { p_tree: treeId, p_id: commentId });
+  }
+
+  /* ── История версий ─────────────────────────────────────────── */
+
+  async function history(treeId) {
+    const rows =
+      (await request(
+        '/rest/v1/tree_history?tree_id=eq.' + encodeURIComponent(treeId) +
+          '&select=id,version,persons,created_at&order=id.desc&limit=40'
+      )) || [];
+    return rows.map((row) => ({
+      id: row.id,
+      version: row.version,
+      persons: row.persons,
+      createdAt: row.created_at
+    }));
+  }
+
+  async function restoreVersion(treeId, historyId) {
+    return rpc('restore_version', { p_tree: treeId, p_history_id: historyId });
+  }
+
+  /** Последний снимок до текущей версии — из него строится «корзина». */
+  async function historyLatest(treeId) {
+    const rows =
+      (await request(
+        '/rest/v1/tree_history?tree_id=eq.' + encodeURIComponent(treeId) +
+          '&select=payload&order=id.desc&limit=1'
+      )) || [];
+    return rows.length ? rows[0].payload : null;
+  }
+
+  /* ── Приватность и публичное древо ──────────────────────────── */
+
+  async function setPrivacy(treeId, hideLiving) {
+    return rpc('set_tree_privacy', { p_tree: treeId, p_hide_living: !!hideLiving });
+  }
+
+  async function shareTree(treeId, days) {
+    const result = await rpc('share_tree', { p_tree: treeId, p_days: days || 30 });
+    const base = new URL('.', location.href).href;
+    return { token: result.token, expiresAt: result.expiresAt, url: base + '?card=' + result.token };
+  }
+
   async function publicCard(token) {
     const card = await rpc('public_card', { p_token: token });
     if (!card) throw new ApiError(404, 'Ссылка не найдена или истекла');
@@ -541,6 +642,17 @@
     stories: stories,
     saveStory: saveStory,
     deleteStory: deleteStory,
+    events: events,
+    saveEvent: saveEvent,
+    deleteEvent: deleteEvent,
+    comments: comments,
+    saveComment: saveComment,
+    deleteComment: deleteComment,
+    history: history,
+    historyLatest: historyLatest,
+    restoreVersion: restoreVersion,
+    setPrivacy: setPrivacy,
+    shareTree: shareTree,
     sharePerson: sharePerson,
     publicCard: publicCard,
     revokeShare: revokeShare
