@@ -145,7 +145,16 @@
     return death.year - birth.year;
   }
 
-  const isAlive = (person) => !String(person.death || '').trim();
+  function lifeStatus(person) {
+    const raw = String((person && person.lifeStatus) || '').trim();
+    if (raw === 'alive' || raw === 'dead' || raw === 'unknown') return raw;
+    return String((person && person.death) || '').trim() ? 'dead' : 'alive';
+  }
+
+  const isAlive = (person) => lifeStatus(person) !== 'dead';
+
+  const LIFE_LABELS = { alive: 'жив(а)', dead: 'умер(ла)', unknown: 'неизвестно' };
+  const lifeLabel = (person) => LIFE_LABELS[lifeStatus(person)];
 
   function ageNow(person, currentYear) {
     const birth = parseDate(person.birth);
@@ -995,6 +1004,8 @@
     yearsText: yearsText,
     lifespan: lifespan,
     isAlive: isAlive,
+    lifeStatus: lifeStatus,
+    lifeLabel: lifeLabel,
     ageNow: ageNow,
     nameOf: nameOf,
     initials: INITIALS,

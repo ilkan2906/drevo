@@ -521,6 +521,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
   z-index: 100;
 }
 
+/* окно биографии открывается поверх окна персоны */
+#bioModal { z-index: 120; }
+.modal--editor { backdrop-filter: none; background: rgba(12, 20, 17, .25); }
+
 .dialog {
   width: min(620px, 100%);
   max-height: calc(100vh - 40px);
@@ -2261,7 +2265,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-size: 22px;
   font-weight: 700;
 }
-.kin__name { font-size: 13px; line-height: 1.3; text-align: center; font-weight: 600; }
+.kin__name { display: flex; flex-direction: column; gap: 1px; font-size: 13px; line-height: 1.25; text-align: center; font-weight: 600; }
 
 .kin__extra {
   display: block;
@@ -2320,3 +2324,79 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .view-pop__mode.is-active { background: #dbe7ff; }
 .view-pop__mode-count { margin-left: auto; padding: 2px 8px; border-radius: 999px; background: #eef2f7; font-size: 12px; color: var(--muted, #64748b); }
 .view-pop__mode-sub { display: block; font-size: 11px; color: var(--muted, #64748b); }
+
+
+/* ── Окно биографии ───────────────────────────────────────────── */
+
+.bio-win {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 16px;
+  width: min(1000px, 100%);
+  max-height: 88vh;
+  padding: 16px;
+  background: var(--surface-2);
+  border-radius: 20px;
+  box-shadow: var(--shadow-lg);
+}
+
+.bio-win__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, #232d3b, #161d27);
+  color: #eef2f8;
+}
+.bio-win__title { margin: 0; font-size: 19px; line-height: 1.3; }
+.bio-win__list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.5; color: #c9d4e2; }
+.bio-win__start { margin-top: auto; }
+
+.bio-win__editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 12px;
+}
+.bio-win__toolbar { display: flex; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.bio-win__toolbar button {
+  min-width: 34px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.bio-win__toolbar button:hover { background: var(--accent-soft); border-color: var(--accent); }
+.bio-win__text {
+  flex: 1;
+  min-height: 260px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  resize: vertical;
+}
+.bio-win__count { margin-top: 6px; text-align: right; font-size: 11px; color: var(--muted); }
+
+.bio-win__footer { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
+
+.bio b, .bio strong { font-weight: 700; }
+.bio i, .bio em { font-style: italic; }
+
+@media (max-width: 800px) {
+  .bio-win { grid-template-columns: 1fr; max-height: 92vh; overflow: auto; }
+}

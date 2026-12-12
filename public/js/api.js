@@ -274,6 +274,7 @@
         deathPlace: row.death_place || '',
         burialPlace: row.burial_place || '',
         note: row.note || '',
+        lifeStatus: row.life_status || '',
         bio: row.bio || '',
         parents: [],
         spouses: [],

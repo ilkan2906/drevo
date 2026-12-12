@@ -139,6 +139,35 @@
 </main>
 
 <!-- Карточка человека: создать / изменить -->
+<!-- Окно биографии -->
+<div class="modal" id="bioModal" hidden>
+  <div class="bio-win">
+    <div class="bio-win__intro">
+      <h2 class="bio-win__title">Биографическая информация</h2>
+      <ul class="bio-win__list">
+        <li>Добавляйте информацию про родственника: заметки про жизнь, работу, события.</li>
+        <li>Пишите свободно — текст виден всем, у кого есть доступ к древу.</li>
+        <li>Списки и выделения делаются кнопками на панели.</li>
+      </ul>
+      <button type="button" class="btn btn--primary bio-win__start" id="bioStart">Заполнить биографию</button>
+    </div>
+    <div class="bio-win__editor">
+      <div class="bio-win__toolbar" id="bioToolbar">
+        <button type="button" data-bio-cmd="bold" title="Жирный текст" data-tip="Жирный"><b>B</b></button>
+        <button type="button" data-bio-cmd="italic" title="Курсив" data-tip="Курсив"><i>I</i></button>
+        <button type="button" data-bio-cmd="list" title="Список" data-tip="Пункт списка">•</button>
+        <button type="button" data-bio-cmd="para" title="Новый абзац" data-tip="Новый абзац">＋</button>
+      </div>
+      <textarea class="bio-win__text" id="bioText" maxlength="5000" placeholder="Расскажите о человеке: где родился, чем занимался, что любил…"></textarea>
+      <div class="bio-win__count" id="bioCount">0 / 5000</div>
+    </div>
+    <div class="bio-win__footer">
+      <button type="button" class="btn" id="bioCancel">Отмена</button>
+      <button type="button" class="btn btn--primary" id="bioSave">Сохранить</button>
+    </div>
+  </div>
+</div>
+
 <!-- Пикер родственника: кнопка ＋ на карточке -->
 <div class="kin" id="kinModal" hidden>
   <div class="kin__backdrop" data-kin-close></div>
@@ -260,6 +289,14 @@
                 <span>Место проживания</span>
                 <input name="residence" autocomplete="off" maxlength="200" placeholder="город, страна">
               </label>
+              <label class="field">
+                <span>Жив / Умер</span>
+                <select name="life">
+                  <option value="alive">Жив(а)</option>
+                  <option value="unknown">Неизвестно</option>
+                  <option value="dead">Умер(ла)</option>
+                </select>
+              </label>
             </div>
           </section>
 
@@ -305,10 +342,7 @@
                 <option value="u">Не указан</option>
               </select>
             </label>
-            <label class="field field--check">
-              <input type="checkbox" name="alive" id="personAlive" checked>
-              <span>Жив(а) — дата смерти неизвестна</span>
-            </label>
+            <input type="checkbox" name="alive" id="personAlive" checked hidden>
           </div>
 
           <section class="editor__section">

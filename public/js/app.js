@@ -111,6 +111,13 @@
   btnCancel: $('#btnCancel'),
   btnFormEdit: $('#btnFormEdit'),
   btnFormSubmit: $('#btnFormSubmit'),
+  bioModal: $('#bioModal'),
+  bioText: $('#bioText'),
+  bioCount: $('#bioCount'),
+  bioToolbar: $('#bioToolbar'),
+  bioSave: $('#bioSave'),
+  bioCancel: $('#bioCancel'),
+  bioStart: $('#bioStart'),
     treeReset: $('#treeReset'),
     treeResetPlacement: $('#treeResetPlacement'),
     treeCount: $('#treeCount'),
@@ -813,7 +820,7 @@
       fact('Захоронение', p.burialPlace) +
       fact('Примечание', p.note) +
       fact('Возраст', hideDates ? 'скрыто' : ageOf(p)) +
-      fact('Статус', I.isAlive(p) ? 'жив(а)' : 'умер(ла)');
+      fact('Статус', I.lifeLabel(p));
 
     const actions = canEdit()
       ? '<div class="panel__actions">' +
@@ -892,7 +899,7 @@
         '</div>' +
       '</div>' +
       (facts ? '<dl class="facts">' + facts + '</dl>' : '') +
-      (p.bio ? '<p class="section-title">О человеке</p><p class="bio">' + attr(p.bio) + '</p>' : '') +
+      (p.bio ? '<p class="section-title">О человеке</p><p class="bio">' + bioHtml(p.bio) + '</p>' : '') +
       '<p class="section-title">Родители</p><div class="chips">' + parentChips + '</div>' +
       '<p class="section-title">Супруги</p><div class="chips">' + spouseChips + '</div>' +
       '<p class="section-title">Дети</p><div class="chips">' + chipList(children) + '</div>' +
@@ -1077,6 +1084,7 @@
       if (els.form.elements.death2) els.form.elements.death2.value = death.text2 || '';
       syncDateFields();
       els.form.elements.alive.checked = I.isAlive(p);
+      if (els.form.elements.life) els.form.elements.life.value = I.lifeStatus(p);
       syncAliveFields();
       els.form.elements.sex.value = p.sex === 'f' ? 'f' : p.sex === 'u' ? 'u' : 'm';
     } else {
@@ -1086,6 +1094,7 @@
       els.form.elements.birthPrecision.value = 'exact';
       els.form.elements.deathPrecision.value = 'exact';
       els.form.elements.alive.checked = true;
+      if (els.form.elements.life) els.form.elements.life.value = 'alive';
       syncAliveFields();
       if (anchor) {
         els.linkHint.textContent = hintFor(context.kind, anchor);
@@ -1212,6 +1221,13 @@
     return '';
   }
 
+  function syncLife() {
+    const life = els.form.elements.life;
+    if (!life) return;
+    els.form.elements.alive.checked = life.value !== 'dead';
+    syncAliveFields();
+  }
+
   function syncAliveFields() {
     const alive = els.form.elements.alive.checked;
     els.form.elements.death.disabled = alive;
@@ -1275,6 +1291,7 @@
         form.elements.birthPrecision.value,
         form.elements.birth2 ? form.elements.birth2.value : ''
       ),
+      lifeStatus: form.elements.life ? form.elements.life.value : '',
       birthPlace: form.elements.birthPlace.value.trim(),
       residence: form.elements.residence ? form.elements.residence.value.trim() : '',
       death: form.elements.alive.checked
@@ -2192,7 +2209,7 @@
           fact('Смерть', [person.death, person.deathPlace].filter(Boolean).join(' · ')) +
           fact('Захоронение', person.burialPlace) +
         '</dl>' +
-        (person.bio ? '<p class="section-title">О человеке</p><p class="bio">' + attr(person.bio) + '</p>' : '') +
+        (person.bio ? '<p class="section-title">О человеке</p><p class="bio">' + bioHtml(person.bio) + '</p>' : '') +
         group('Родители', card.parents) +
         group('Супруги', card.spouses) +
         group('Дети', card.children) +
@@ -2699,6 +2716,62 @@
   }
 
 
+
+  /* ── Окно биографии ──────────────────────────────────────────── */
+
+  function openBio() {
+    if (!canEdit()) return;
+    els.bioText.value = els.form.elements.bio.value || '';
+    updateBioCount();
+    els.bioModal.hidden = false;
+    els.bioText.focus();
+  }
+
+  function closeBio() {
+    els.bioModal.hidden = true;
+  }
+
+  function updateBioCount() {
+    if (els.bioCount) els.bioCount.textContent = els.bioText.value.length + ' / 5000';
+  }
+
+  function bioCommand(command) {
+    const area = els.bioText;
+    const start = area.selectionStart;
+    const end = area.selectionEnd;
+    const selected = area.value.slice(start, end);
+    let next = area.value;
+    let caret = end;
+
+    if (command === 'bold' || command === 'italic') {
+      const mark = command === 'bold' ? '**' : '_';
+      const wrapped = mark + (selected || (command === 'bold' ? 'жирный текст' : 'курсив')) + mark;
+      next = area.value.slice(0, start) + wrapped + area.value.slice(end);
+      caret = start + wrapped.length;
+    } else if (command === 'list') {
+      const lineStart = next.lastIndexOf('\n', start - 1) + 1;
+      const insert = '• ' + (selected || '');
+      next = area.value.slice(0, lineStart) + insert + area.value.slice(lineStart);
+      caret = lineStart + insert.length;
+    } else if (command === 'para') {
+      const insert = next.slice(0, end).endsWith('\n\n') || !next ? '' : '\n\n';
+      next = area.value.slice(0, end) + insert + area.value.slice(end);
+      caret = end + insert.length;
+    }
+
+    area.value = next;
+    area.focus();
+    area.setSelectionRange(caret, caret);
+    updateBioCount();
+  }
+
+  /** Простое форматирование биографии: **жирный** и _курсив_. */
+  function bioHtml(text) {
+    return attr(text)
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/(^|[^_])_([^_]+)_/g, '$1<i>$2</i>');
+  }
+
   /* ── Пикер родственника (кнопка ＋ на карточке) ───────────────── */
 
   const KIN_RELATIONS = {
@@ -2722,7 +2795,11 @@
     }
     state.kinAnchorId = anchorId;
     state.kinTab = 'new';
-    els.kinName.textContent = nameOf(anchor);
+    els.kinName.innerHTML = [anchor.last, anchor.first, anchor.middle]
+      .map((part) => String(part || '').trim())
+      .filter(Boolean)
+      .map((part) => '<span>' + attr(part) + '</span>')
+      .join('') || attr(nameOf(anchor));
     els.kinAvatar.textContent = initialsOf(anchor);
     els.kinAvatar.classList.toggle('kin__avatar--f', anchor.sex === 'f');
     els.kinSearch.hidden = true;
@@ -4273,6 +4350,22 @@
     });
 
     els.form.elements.alive.addEventListener('change', syncAliveFields);
+    if (els.form.elements.life) els.form.elements.life.addEventListener('change', syncLife);
+
+    /* окно биографии */
+    els.bioToolbar.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-bio-cmd]');
+      if (button) bioCommand(button.dataset.bioCmd);
+    });
+    els.bioText.addEventListener('input', updateBioCount);
+    els.bioStart.addEventListener('click', () => els.bioText.focus());
+    els.bioCancel.addEventListener('click', closeBio);
+    els.bioSave.addEventListener('click', () => {
+      els.form.elements.bio.value = els.bioText.value;
+      updateEditorProgress();
+      closeBio();
+      toast('Биография сохранена в карточке — не забудьте нажать «Сохранить»');
+    });
 
     /* пикер родственника */
     els.kinModal.addEventListener('click', (event) => {
@@ -4356,11 +4449,7 @@
     els.modal.addEventListener('change', updateEditorProgress);
 
     if (els.editorBioJump) {
-      els.editorBioJump.addEventListener('click', () => {
-        setEditorTab('person');
-        els.form.elements.bio.focus();
-        els.form.elements.bio.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      });
+      els.editorBioJump.addEventListener('click', openBio);
     }
 
 

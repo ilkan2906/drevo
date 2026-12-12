@@ -143,5 +143,16 @@ check('в окне есть кнопки Редактировать и Сохр�
 check('тёмная тема без кислотно-зелёного', !css.includes('--accent: #57b894') && /\[data-theme="dark"\][\s\S]{0,260}--accent: #7aa2f7/.test(css));
 check('цвета пикера и фото берутся из темы', /\.editor__photo \{[\s\S]{0,200}var\(--accent-soft\)/.test(css));
 
+
+/* статус жизни, окно биографии, обновление service worker */
+check('в «Основном» есть выбор жив/умер', /data-editor-pane="main"[\s\S]{0,4000}name="life"/.test(html));
+check('три варианта статуса', /<option value="alive">Жив/.test(html) && /<option value="unknown">Неизвестно/.test(html) && /<option value="dead">Умер/.test(html));
+check('статус сохраняется в данных', /lifeStatus: row\.life_status|lifeStatus: form\.elements\.life/.test(api + app));
+check('окно биографии есть в разметке', html.includes('id="bioModal"') && html.includes('id="bioText"'));
+check('в биографии есть панель форматирования', html.includes('data-bio-cmd="bold"') && html.includes('data-bio-cmd="italic"'));
+check('service worker обновляет файлы из сети', /fetch\(request\)[\s\S]{0,300}caches\.match\(request\)/.test(read('public/sw.js')));
+check('версия кэша поднята', /drevo-v3/.test(read('public/sw.js')));
+check('миграция 0008 добавляет life_status', /add column if not exists life_status/.test(read('supabase/migrations/0008_life_status.sql')));
+
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
 process.exit(failed ? 1 : 0);

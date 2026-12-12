@@ -241,5 +241,14 @@ check('поколения ограничивают выборку', viewDepth.id
 check('без главной персоны «прямые» показывают всех', I.treeFilterIds(viewFamily, { mode: 'direct', depth: 7 }).ids.size === 8);
 
 console.log('');
+
+/* ── статус жив / умер / неизвестно ──────────────────────────── */
+check('по умолчанию без даты смерти — жив', I.lifeStatus({ id: 'a' }) === 'alive');
+check('дата смерти делает статус «умер»', I.lifeStatus({ id: 'b', death: '01.01.1990' }) === 'dead');
+check('явный статус «неизвестно» главнее даты', I.lifeStatus({ id: 'c', lifeStatus: 'unknown', death: '01.01.1990' }) === 'unknown');
+check('«неизвестно» не считается умершим', I.isAlive({ id: 'c', lifeStatus: 'unknown' }) === true);
+check('подписи статуса', I.lifeLabel({ id: 'a' }) === 'жив(а)' && I.lifeLabel({ id: 'd', lifeStatus: 'dead' }) === 'умер(ла)' && I.lifeLabel({ id: 'e', lifeStatus: 'unknown' }) === 'неизвестно');
+
+console.log('');
 console.log('\nПроверок пройдено: ' + passed + (failed ? ', провалено: ' + failed : ''));
 process.exit(failed ? 1 : 0);
