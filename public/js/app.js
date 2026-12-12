@@ -134,8 +134,7 @@
   bioCancel: $('#bioCancel'),
   bioStart: $('#bioStart'),
     treeReset: $('#treeReset'),
-    treeResetPlacement: $('#treeResetPlacement'),
-    treeCount: $('#treeCount'),
+      treeCount: $('#treeCount'),
 
     storyModal: $('#storyModal'),
     storyForm: $('#storyForm'),
@@ -158,6 +157,7 @@
   };
 
   const state = {
+    swReloaded: false,
     mode: 'local',
     role: 'editor',
     family: null,
@@ -711,9 +711,6 @@
 
     const active = treeFilterActive();
     els.treeReset.hidden = !active;
-    els.treeResetPlacement.hidden = !persons.some(
-      (person) => Number(person.offsetX) || Number(person.offsetY)
-    );
     if (els.btnTreeView) {
       const modeId = state.treeFilter.mode || 'all';
       const found = VIEW_MODES.find((mode) => mode.id === modeId);
@@ -4250,74 +4247,6 @@
       select(card.dataset.id);
     });
 
-    /* перетаскивание карточек: смещения сохраняются в базе */
-    els.nodes.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0) return;
-      const card = event.target.closest('.node');
-      if (!card) return;
-      if (!canEdit()) return;
-      const node = nodeOf(card.dataset.id);
-      if (!node) return;
-      state.drag = {
-        id: card.dataset.id,
-        card: card,
-        startX: event.clientX,
-        startY: event.clientY,
-        baseX: node.x,
-        baseY: node.y,
-        dx: 0,
-        dy: 0,
-        moved: false
-      };
-      try {
-        card.setPointerCapture(event.pointerId);
-      } catch (e) {
-        /* ignore */
-      }
-      event.stopPropagation();
-    });
-
-    els.nodes.addEventListener('pointermove', (event) => {
-      const drag = state.drag;
-      if (!drag) return;
-      const dx = (event.clientX - drag.startX) / state.view.k;
-      const dy = (event.clientY - drag.startY) / state.view.k;
-      if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) {
-        drag.moved = true;
-        drag.card.classList.add('is-dragging');
-      }
-      if (!drag.moved) return;
-      drag.dx = dx;
-      drag.dy = dy;
-      drag.card.style.left = Math.round(drag.baseX + dx) + 'px';
-      drag.card.style.top = Math.round(drag.baseY + dy) + 'px';
-    });
-
-    const endDrag = (event) => {
-      const drag = state.drag;
-      if (!drag) return;
-      state.drag = null;
-      drag.card.classList.remove('is-dragging');
-      try {
-        drag.card.releasePointerCapture(event.pointerId);
-      } catch (e) {
-        /* ignore */
-      }
-      if (!drag.moved) return;
-
-      state.suppressClick = true;
-      const person = personById(drag.id);
-      if (!person) return;
-      pushHistory();
-      person.offsetX = Math.round((Number(person.offsetX) || 0) + drag.dx);
-      person.offsetY = Math.round((Number(person.offsetY) || 0) + drag.dy);
-      save();
-      render();
-      toast('Карточка перемещена');
-    };
-
-    els.nodes.addEventListener('pointerup', endDrag);
-    els.nodes.addEventListener('pointercancel', endDrag);
 
     els.panelBody.addEventListener('click', (event) => {
       const gotoBtn = event.target.closest('[data-goto]');
@@ -4648,22 +4577,6 @@
         state.treeFilter.branchId =
           state.treeFilter.branchId === state.selectedId ? null : state.selectedId;
         render({ fit: true });
-        return;
-      }
-      if (event.target.closest('#treeResetPlacement')) {
-        pushHistory();
-        for (const person of state.family.persons) {
-          delete person.offsetX;
-          delete person.offsetY;
-        }
-        if (state.mode === 'remote') {
-          state.family.persons = state.family.persons.map((person) =>
-            Object.assign({}, person, { offsetX: 0, offsetY: 0 })
-          );
-        }
-        save();
-        render({ fit: true });
-        toast('Расстановка сброшена');
         return;
       }
       if (event.target.closest('#treeReset')) {
@@ -5130,6 +5043,12 @@
 
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
+    // новая версия сайта — перезагружаем страницу один раз
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (state.swReloaded) return;
+      state.swReloaded = true;
+      location.reload();
+    });
     if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
     try {
       navigator.serviceWorker.register(new URL('sw.js', location.href).href).catch(() => {

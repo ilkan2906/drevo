@@ -360,13 +360,12 @@
     for (const unit of units) {
       let x = unit.centerX - ownWidth(unit) / 2;
       for (const member of unit.members) {
-        const dx = Number(member.offsetX) || 0;
-        const dy = Number(member.offsetY) || 0;
+        // позиции считаются автоматически: ручные смещения больше не применяются
         const node = {
           id: member.id,
           person: member,
-          x: x + dx,
-          y: rowY(unit.row) + dy,
+          x: x,
+          y: rowY(unit.row),
           w: NODE_W,
           h: NODE_H,
           row: unit.row,

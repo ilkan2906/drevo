@@ -1,6 +1,6 @@
 /* Service worker: офлайн-оболочка приложения.
    Кэшируем только свой домен; запросы к Supabase и CDN (Leaflet, карты) идут в сеть как есть. */
-const CACHE = 'drevo-v3';
+const CACHE = 'drevo-v4';
 const SHELL = [
   './',
   'index.html',

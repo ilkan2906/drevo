@@ -57,11 +57,11 @@ const unknownFields = [...usedFields].filter((n) => !fieldNames.has(n));
 check('все form.elements.* объявлены в форме', unknownFields.length === 0, unknownFields);
 
 const localRefs = [...grab(html, /(?:href|src)="((?!http|#)[^"]+)"/g)];
-const missingRefs = localRefs.filter((ref) => !fs.existsSync(path.join(root, 'public', ref)));
+const missingRefs = localRefs.filter((ref) => !fs.existsSync(path.join(root, 'public', ref.split('?')[0])));
 check('локальные скрипты и стили существуют', missingRefs.length === 0, missingRefs);
-check('CSS подключён', localRefs.includes('css/styles.css'));
+check('CSS подключён', localRefs.some((ref) => ref.indexOf('css/styles.css') === 0));
 
-const scripts = [...grab(html, /<script src="([^"]+)"/g)];
+const scripts = [...grab(html, /<script src="([^"?]+)/g)];
 check(
   'порядок скриптов: данные -> раскладка -> аналитика -> gedcom -> конфиг -> api -> приложение',
   scripts.join(',') ===
@@ -151,7 +151,7 @@ check('статус сохраняется в данных', /lifeStatus: row\.l
 check('окно биографии есть в разметке', html.includes('id="bioModal"') && html.includes('id="bioText"'));
 check('в биографии есть панель форматирования', html.includes('data-bio-cmd="bold"') && html.includes('data-bio-cmd="italic"'));
 check('service worker обновляет файлы из сети', /fetch\(request\)[\s\S]{0,300}caches\.match\(request\)/.test(read('public/sw.js')));
-check('версия кэша поднята', /drevo-v3/.test(read('public/sw.js')));
+check('версия кэша поднята', /drevo-v4/.test(read('public/sw.js')));
 check('миграция 0008 добавляет life_status', /add column if not exists life_status/.test(read('supabase/migrations/0008_life_status.sql')));
 
 
