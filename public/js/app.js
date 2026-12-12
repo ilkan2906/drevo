@@ -103,6 +103,10 @@
   kinSearch: $('#kinSearch'),
   kinQuery: $('#kinQuery'),
   kinList: $('#kinList'),
+  kinHint: $('#kinHint'),
+  kinChosen: $('#kinChosen'),
+  kinChosenHint: $('#kinChosenHint'),
+  kinRoles: $('#kinRoles'),
   viewPop: $('#viewPop'),
   viewModes: $('#viewModes'),
   depthRange: $('#depthRange'),
@@ -1146,13 +1150,8 @@
 
   /* ── Большое окно персоны: вкладки, прогресс, боковые карточки ── */
 
-  function setEditorTab(tab) {
-    for (const button of els.modal.querySelectorAll('[data-editor-tab]')) {
-      button.classList.toggle('is-active', button.dataset.editorTab === tab);
-    }
-    for (const pane of els.modal.querySelectorAll('[data-editor-pane]')) {
-      pane.hidden = pane.dataset.editorPane !== tab;
-    }
+  function setEditorTab() {
+    // все поля теперь на одной странице окна
   }
 
   const PROGRESS_FIELDS = ['first', 'last', 'middle', 'sex', 'birth', 'birthPlace', 'residence', 'note', 'bio'];
@@ -3110,6 +3109,8 @@
     els.kinSearch.hidden = true;
     els.kinList.innerHTML = '';
     els.kinQuery.value = '';
+    els.kinChosen.hidden = true;
+    state.kinPickedId = null;
     const fullParents = bloodParentsOf(anchor).length >= 2;
     for (const key of ['father', 'mother']) {
       const button = els.kinModal.querySelector('[data-kin-rel="' + key + '"]');
@@ -3129,16 +3130,23 @@
 
   function setKinTab(tab) {
     state.kinTab = tab;
+    state.kinPickedId = null;
     for (const button of els.kinModal.querySelectorAll('[data-kin-tab]')) {
       button.classList.toggle('is-active', button.dataset.kinTab === tab);
     }
     els.kinSearch.hidden = tab !== 'existing';
-    if (tab === 'new') {
-      state.kinRelation = null;
-      els.kinQuery.placeholder = 'Поиск по имени, фамилии…';
-      for (const button of els.kinModal.querySelectorAll('[data-kin-rel]')) {
-        button.classList.remove('kin__btn--chosen');
-      }
+    els.kinChosen.hidden = true;
+    els.kinList.classList.remove('is-hidden');
+    els.kinHint.textContent = 'Найдите человека в древе, затем укажите, кем он приходится.';
+    els.kinQuery.value = '';
+    els.kinQuery.placeholder = 'Поиск по имени, фамилии…';
+
+    // на вкладке «из базы» родство выбирается после выбора человека
+    for (const button of els.kinModal.querySelectorAll('[data-kin-rel]')) {
+      button.classList.remove('kin__btn--chosen');
+      if (button.dataset.kinRel === 'none') continue;
+      button.disabled = tab === 'existing';
+      button.classList.toggle('kin__btn--muted', tab === 'existing');
     }
     if (tab === 'existing') renderKinList('');
   }
@@ -3178,6 +3186,30 @@
           )
           .join('')
       : '<p class="view__hint">Не нашлось подходящих людей</p>';
+  }
+
+  /** Человек выбран из базы — предлагаем, кем он приходится. */
+  function pickKinPerson(personId) {
+    const person = personById(personId);
+    const anchor = personById(state.kinAnchorId);
+    if (!person || !anchor) return;
+    state.kinPickedId = personId;
+    els.kinList.classList.add('is-hidden');
+    els.kinChosen.hidden = false;
+    els.kinChosenHint.textContent =
+      'Кем ' + nameOf(person) + ' приходится для ' + nameOf(anchor) + '?';
+    els.kinRoles.innerHTML = Object.keys(KIN_RELATIONS)
+      .filter((key) => key !== 'none')
+      .map((key) => {
+        const relation = KIN_RELATIONS[key];
+        const blocked =
+          relation.kind === 'parent' && bloodParentsOf(anchor).length >= 2;
+        return (
+          '<button type="button" class="kin__role" data-kin-link="' + key + '"' +
+          (blocked ? ' disabled' : '') + '>' + relation.label + '</button>'
+        );
+      })
+      .join('');
   }
 
   /** Связывает уже существующего человека родством с опорной персоной. */
@@ -4695,8 +4727,13 @@
         return;
       }
       const pick = event.target.closest('[data-kin-pick]');
-      if (pick && state.kinRelation) {
-        linkExistingRelative(state.kinAnchorId, state.kinRelation, pick.dataset.kinPick);
+      if (pick) {
+        pickKinPerson(pick.dataset.kinPick);
+        return;
+      }
+      const link = event.target.closest('[data-kin-link]');
+      if (link && state.kinPickedId) {
+        linkExistingRelative(state.kinAnchorId, link.dataset.kinLink, state.kinPickedId);
         return;
       }
       const relation = event.target.closest('[data-kin-rel]');

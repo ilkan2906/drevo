@@ -2178,46 +2178,57 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .kin { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; }
 .kin[hidden] { display: none; }
-.kin__backdrop { position: absolute; inset: 0; background: rgba(241, 245, 249, 0.72); backdrop-filter: blur(6px); }
+.kin__backdrop { position: absolute; inset: 0; background: rgba(241, 245, 249, 0.66); backdrop-filter: blur(7px); }
+[data-theme="dark"] .kin__backdrop { background: rgba(10, 14, 18, 0.72); }
 
 .kin__panel {
   position: relative;
-  width: min(720px, 100%);
+  width: min(760px, 100%);
   max-height: 92vh;
   overflow: auto;
-  padding: 16px 18px 18px;
+  padding: 14px 18px 18px;
   background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 22px;
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.18);
+  box-shadow: var(--shadow-lg);
 }
-.kin__head { display: flex; align-items: center; gap: 10px; }
-.kin__tabs { display: flex; flex: 1; justify-content: center; gap: 2px; padding: 3px; border-radius: 12px; background: #eef2f7; }
+
+.kin__head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
+.kin__tabs {
+  grid-column: 2;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
 .kin__tab {
-  padding: 8px 18px;
+  padding: 8px 20px;
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: var(--text, #0f172a);
+  color: var(--text);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
 }
 .kin__tab.is-active { background: var(--accent); color: #fff; }
-.kin__close { margin-left: auto; }
+.kin__close { grid-column: 3; justify-self: end; }
 
 .kin__stage {
   position: relative;
   display: grid;
-  grid-template-columns: 1fr minmax(150px, 220px) 1fr;
+  grid-template-columns: 1fr minmax(150px, 190px) 1fr;
   grid-template-rows: repeat(4, auto);
-  gap: 14px 22px;
+  gap: 12px 18px;
   align-items: center;
   justify-items: center;
-  padding: 24px 0 6px;
+  padding: 20px 0 12px;
 }
 
 .kin__btn {
-  padding: 9px 20px;
+  min-width: 110px;
+  padding: 9px 16px;
   border-radius: 12px;
   border: 2px solid var(--accent);
   background: var(--surface);
@@ -2227,49 +2238,53 @@ button, input, select, textarea { font: inherit; color: inherit; }
   cursor: pointer;
   white-space: nowrap;
 }
-.kin__btn:hover { background: #eef4ff; }
+.kin__btn:hover { background: var(--accent-soft); }
 .kin__btn--f { border-color: #e2527b; color: #d1436a; }
 .kin__btn--f:hover { background: #fdeef3; }
-.kin__btn--muted { border-color: #cbd5e1; color: #94a3b8; }
-.kin__btn--chosen { box-shadow: 0 0 0 3px rgba(47, 111, 237, 0.22); }
+[data-theme="dark"] .kin__btn--f { border-color: #e08aa6; color: #f0a8bf; }
+.kin__btn--muted, .kin__btn:disabled { border-color: var(--line); color: var(--muted); cursor: not-allowed; opacity: 0.7; }
+.kin__btn--chosen { box-shadow: 0 0 0 3px var(--accent-soft); }
 
-.kin__btn--father { grid-column: 1; grid-row: 1; justify-self: end; opacity: 0.75; }
-.kin__btn--mother { grid-column: 3; grid-row: 1; justify-self: start; opacity: 0.75; }
-.kin__btn--brother { grid-column: 1; grid-row: 2; justify-self: start; }
-.kin__btn--sister { grid-column: 1; grid-row: 3; justify-self: start; }
-.kin__btn--partner-m { grid-column: 3; grid-row: 2; justify-self: end; opacity: 0.75; }
-.kin__btn--partner-f { grid-column: 3; grid-row: 3; justify-self: end; }
+/* симметрия: всё прижато к центральной карточке */
+.kin__btn--father { grid-column: 1; grid-row: 1; justify-self: end; }
+.kin__btn--mother { grid-column: 3; grid-row: 1; justify-self: start; }
+.kin__btn--brother { grid-column: 1; grid-row: 2; justify-self: end; }
+.kin__btn--sister { grid-column: 1; grid-row: 3; justify-self: end; }
+.kin__btn--partner-m { grid-column: 3; grid-row: 2; justify-self: start; }
+.kin__btn--partner-f { grid-column: 3; grid-row: 3; justify-self: start; }
 .kin__btn--son { grid-column: 1; grid-row: 4; justify-self: end; }
 .kin__btn--daughter { grid-column: 3; grid-row: 4; justify-self: start; }
 
 .kin__self {
   grid-column: 2;
-  grid-row: 1 / span 3;
+  grid-row: 1 / span 4;
+  align-self: center;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 14px 16px;
+  padding: 12px 14px;
   width: 100%;
   background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 16px;
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.1);
+  box-shadow: var(--shadow);
 }
 .kin__avatar {
-  width: 76px; height: 92px;
+  width: 74px; height: 88px;
   display: grid; place-items: center;
   border: 2px solid var(--accent);
   border-radius: 12px;
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 700;
 }
 .kin__name { display: flex; flex-direction: column; gap: 1px; font-size: 13px; line-height: 1.25; text-align: center; font-weight: 600; }
 
 .kin__extra {
   display: block;
-  margin: 8px auto 0;
+  margin: 6px auto 0;
   padding: 8px 18px;
   border: 2px solid var(--accent);
   border-radius: 12px;
@@ -2280,13 +2295,43 @@ button, input, select, textarea { font: inherit; color: inherit; }
   cursor: pointer;
 }
 
-.kin__search { margin-top: 12px; }
+.kin__search { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .kin__search[hidden] { display: none; }
-.kin__search input { width: 100%; padding: 9px 12px; border: 1px solid var(--line, #e6e9ef); border-radius: 10px; font: inherit; }
-.kin__list { margin-top: 8px; max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
-.kin__item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 0; border-radius: 10px; background: var(--surface-2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-.kin__item:hover { background: #e8f0fe; }
-.kin__item span { color: var(--muted, #64748b); font-size: 12px; }
+.kin__hint { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+.kin__search input {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+.kin__list { margin-top: 8px; max-height: 210px; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+.kin__list.is-hidden { display: none; }
+.kin__item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid transparent; border-radius: 10px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.kin__item:hover { border-color: var(--accent); }
+.kin__item span { color: var(--muted); font-size: 12px; }
+
+.kin__chosen[hidden] { display: none; }
+.kin__roles { display: flex; flex-wrap: wrap; gap: 6px; }
+.kin__role {
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.kin__role:hover { border-color: var(--accent); background: var(--accent-soft); }
+.kin__role:disabled { opacity: 0.5; cursor: not-allowed; }
+
+@media (max-width: 620px) {
+  .kin__stage { grid-template-columns: 1fr 130px 1fr; gap: 8px 10px; }
+  .kin__btn { min-width: 0; padding: 8px 10px; font-size: 12px; }
+}
 
 /* ── Поповер «Вид древа» ──────────────────────────────────────── */
 

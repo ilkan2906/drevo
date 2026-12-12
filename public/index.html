@@ -220,8 +220,13 @@
     </div>
     <button type="button" class="kin__extra" data-kin-rel="none" data-tip="Человек без родственных связей">＋ Неродственники</button>
     <div class="kin__search" id="kinSearch" hidden>
+      <p class="kin__hint" id="kinHint">Найдите человека в древе, затем укажите, кем он приходится.</p>
       <input type="search" id="kinQuery" placeholder="Поиск по имени, фамилии…" autocomplete="off">
       <div class="kin__list" id="kinList"></div>
+      <div class="kin__chosen" id="kinChosen" hidden>
+        <p class="kin__hint" id="kinChosenHint"></p>
+        <div class="kin__roles" id="kinRoles"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -261,13 +266,9 @@
       </header>
       <p class="dialog__hint" id="linkHint"></p>
 
-      <nav class="editor__tabs" id="editorTabs">
-        <button type="button" class="editor__tab is-active" data-editor-tab="main">Основное</button>
-        <button type="button" class="editor__tab" data-editor-tab="person">Личность</button>
-      </nav>
-
       <div class="editor__body">
         <div class="editor__pane" data-editor-pane="main">
+          <input type="checkbox" name="alive" id="personAlive" checked hidden>
           <div class="grid">
             <label class="field">
               <span>Фамилия</span>
@@ -364,13 +365,6 @@
               </label>
             </div>
           </section>
-        </div>
-
-        <div class="editor__pane" data-editor-pane="person" hidden>
-          <div class="grid">
-            <input type="checkbox" name="alive" id="personAlive" checked hidden>
-          </div>
-
           <section class="editor__section">
             <h3 class="editor__section-title"><span class="editor__icon">📝</span>Заметки</h3>
             <div class="grid">

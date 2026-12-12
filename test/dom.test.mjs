@@ -128,7 +128,7 @@ check('пикер родственников есть в разметке', html
 check('в пикере две вкладки', html.includes('data-kin-tab="new"') && html.includes('data-kin-tab="existing"'));
 check('в пикере есть неродственники', html.includes('data-kin-rel="none"'));
 check('код умеет связывать существующего человека', /function linkExistingRelative/.test(app));
-check('окно персоны: вкладки и прогресс', /data-editor-tab="main"/.test(html) && html.includes('id="editorProgressBar"'));
+check('окно персоны: прогресс заполнения', html.includes('id="editorProgressBar"'));
 check('окно персоны: боковые карточки', html.includes('id="editorParents"') && html.includes('id="editorFamily"'));
 check('вид древа: ползунок поколений', html.includes('id="depthRange"') && html.includes('id="viewModes"'));
 check('фильтр древа есть в insights', /function treeFilterIds/.test(read('public/js/insights.js')));
@@ -169,6 +169,15 @@ check('окно экспорта с четырьмя вкладками', html.i
 check('экспорт: офлайн-копия и CSV', /function downloadOffline/.test(app) && /function downloadCsv/.test(app));
 check('биография: заголовок и зона загрузки', html.includes('id="bioTitle"') && html.includes('bio-win__upload'));
 check('регистрация требует имя и фамилию', /Укажите настоящее имя и фамилию/.test(app));
+
+
+/* объединённое окно, пикер из базы, без перетаскивания */
+check('в окне персоны больше нет вкладок', !html.includes('data-editor-tab'));
+check('заметки и поля в одной панели', /data-editor-pane="main"[\s\S]*Заметки/.test(html));
+check('пикер: выбор человека из базы, затем родство', html.includes('id="kinChosen"') && html.includes('id="kinRoles"'));
+check('код связывает выбранного человека', /function pickKinPerson/.test(app) && /data-kin-link/.test(app));
+check('карточки больше не перетаскиваются', !/state\.drag/.test(app) && !/offsetX/.test(read('public/js/layout.js')));
+check('версии файлов в разметке', /src="js\/app\.js\?v=/.test(html));
 
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
 process.exit(failed ? 1 : 0);
