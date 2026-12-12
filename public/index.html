@@ -143,6 +143,23 @@
 </main>
 
 <!-- Карточка человека: создать / изменить -->
+<!-- Экспорт и печать -->
+<div class="modal" id="exportModal" hidden>
+  <div class="dialog dialog--export">
+    <div class="export-head">
+      <h2 class="export-title">Экспорт и печать</h2>
+      <button type="button" class="icon-btn" id="exportClose" aria-label="Закрыть">×</button>
+    </div>
+    <div class="export-tabs" id="exportTabs">
+      <button type="button" class="export-tab is-active" data-export-tab="tree">Древо</button>
+      <button type="button" class="export-tab" data-export-tab="print">Печать</button>
+      <button type="button" class="export-tab" data-export-tab="data">Данные</button>
+      <button type="button" class="export-tab" data-export-tab="reports">Отчёты</button>
+    </div>
+    <div class="export-list" id="exportList"></div>
+  </div>
+</div>
+
 <!-- Окно биографии -->
 <div class="modal" id="bioModal" hidden>
   <div class="bio-win">
@@ -156,13 +173,18 @@
       <button type="button" class="btn btn--primary bio-win__start" id="bioStart">Заполнить биографию</button>
     </div>
     <div class="bio-win__editor">
+      <input class="bio-win__heading" id="bioTitle" maxlength="120" placeholder="Биография моей прабабушки" aria-label="Заголовок биографии">
       <div class="bio-win__toolbar" id="bioToolbar">
         <button type="button" data-bio-cmd="bold" title="Жирный текст" data-tip="Жирный"><b>B</b></button>
         <button type="button" data-bio-cmd="italic" title="Курсив" data-tip="Курсив"><i>I</i></button>
         <button type="button" data-bio-cmd="list" title="Список" data-tip="Пункт списка">•</button>
         <button type="button" data-bio-cmd="para" title="Новый абзац" data-tip="Новый абзац">＋</button>
       </div>
-      <textarea class="bio-win__text" id="bioText" maxlength="5000" placeholder="Расскажите о человеке: где родился, чем занимался, что любил…"></textarea>
+      <textarea class="bio-win__text" id="bioText" maxlength="5000" placeholder="Начните вводить текст…"></textarea>
+      <div class="bio-win__upload">
+        <span>⬆ Загрузите или перетащите файл в эту область</span>
+        <em>фото и документы появятся позже</em>
+      </div>
       <div class="bio-win__count" id="bioCount">0 / 5000</div>
     </div>
     <div class="bio-win__footer">
@@ -295,6 +317,14 @@
                 <input name="residence" autocomplete="off" maxlength="200" placeholder="город, страна">
               </label>
               <label class="field">
+                <span>Пол</span>
+                <select name="sex">
+                  <option value="m">Мужской</option>
+                  <option value="f">Женский</option>
+                  <option value="u">Не указан</option>
+                </select>
+              </label>
+              <label class="field">
                 <span>Жив / Умер</span>
                 <select name="life">
                   <option value="alive">Жив(а)</option>
@@ -339,14 +369,6 @@
 
         <div class="editor__pane" data-editor-pane="person" hidden>
           <div class="grid">
-            <label class="field">
-              <span>Пол</span>
-              <select name="sex">
-                <option value="m">Мужской</option>
-                <option value="f">Женский</option>
-                <option value="u">Не указан</option>
-              </select>
-            </label>
             <input type="checkbox" name="alive" id="personAlive" checked hidden>
           </div>
 
@@ -469,8 +491,8 @@
 
     <form id="authForm" class="auth-form" novalidate>
       <label class="field" id="nameField" hidden>
-        <span>Как вас зовут</span>
-        <input name="name" autocomplete="name" maxlength="80" placeholder="Имя или «дядя Коля»">
+        <span>Настоящие имя и фамилия <em class="field__hint">видны родным в древе</em></span>
+        <input name="name" autocomplete="name" maxlength="80" placeholder="Ильназ Исхаков" required>
       </label>
       <label class="field">
         <span>E-mail</span>

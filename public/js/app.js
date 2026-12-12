@@ -122,9 +122,13 @@
   btnCancel: $('#btnCancel'),
   btnFormEdit: $('#btnFormEdit'),
   btnFormSubmit: $('#btnFormSubmit'),
+  exportModal: $('#exportModal'),
+  exportTabs: $('#exportTabs'),
+  exportList: $('#exportList'),
   bioModal: $('#bioModal'),
   bioText: $('#bioText'),
   bioCount: $('#bioCount'),
+  bioTitle: $('#bioTitle'),
   bioToolbar: $('#bioToolbar'),
   bioSave: $('#bioSave'),
   bioCancel: $('#bioCancel'),
@@ -553,6 +557,13 @@
     (p.parents || []).forEach((x) => set.add(x));
     spouseIdsOf(p).forEach((x) => set.add(x));
     childrenOf(id).forEach((c) => set.add(c.id));
+    // братья и сёстры: общий родитель
+    for (const parentId of p.parents || []) {
+      for (const sibling of childrenOf(parentId)) {
+        if (sibling.id !== id) set.add(sibling.id);
+      }
+    }
+    set.delete(id);
     return set;
   }
 
@@ -905,7 +916,7 @@
         '</div>' +
       '</div>' +
       (facts ? '<dl class="facts">' + facts + '</dl>' : '') +
-      (p.bio ? '<p class="section-title">О человеке</p><p class="bio">' + bioHtml(p.bio) + '</p>' : '') +
+      (p.bio ? bioBlock(p.bio) : '') +
       '<p class="section-title">Родители</p><div class="chips">' + parentChips + '</div>' +
       '<p class="section-title">Супруги</p><div class="chips">' + spouseChips + '</div>' +
       '<p class="section-title">Дети</p><div class="chips">' + chipList(children) + '</div>' +
@@ -1183,24 +1194,9 @@
       '</button>';
 
     els.editorParents.innerHTML =
-      parents.map(chip).join('') +
-      (person
-        ? '<button type="button" class="editor__chip editor__chip-add" data-editor-add="parent" data-editor-anchor="' +
-          attr(person.id) +
-          '">＋ Родитель</button>'
-        : '<p class="editor__empty">Будет доступно после сохранения</p>');
-
+      parents.map(chip).join('') || '<p class="editor__empty">нет данных</p>';
     els.editorFamily.innerHTML =
-      spouses.map(chip).join('') +
-      children.map(chip).join('') +
-      (person
-        ? '<button type="button" class="editor__chip editor__chip-add" data-editor-add="spouse" data-editor-anchor="' +
-            attr(person.id) +
-            '">＋ Партнёр</button>' +
-          '<button type="button" class="editor__chip editor__chip-add" data-editor-add="child" data-editor-anchor="' +
-            attr(person.id) +
-            '">＋ Ребёнок</button>'
-        : '');
+      spouses.map(chip).concat(children.map(chip)).join('') || '<p class="editor__empty">нет данных</p>';
 
     const photo = person ? initialsOf(person) : '👤';
     if (els.editorInitials) els.editorInitials.textContent = photo;
@@ -1268,6 +1264,69 @@
     state.ctx = null;
   }
 
+
+  /** Проверяет формат даты: 12.03.1901, 03.1901, 1901 или «между … и …». */
+  function dateProblem(text, precision, label) {
+    const value = String(text || '').trim();
+    if (!value) return null;
+    if (precision === 'free') return null;
+    const single = (raw) => {
+      const part = String(raw || '').trim();
+      if (!part) return null;
+      const ok = /^(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{3,4})$/.test(part) ||
+        /^(\d{1,2})[.\-/](\d{3,4})$/.test(part) ||
+        /^\d{3,4}$/.test(part);
+      if (!ok) return label + ': укажите дату как 12.03.1901, 03.1901 или 1901';
+      const years = part.match(/\d{3,4}/g) || [];
+      const year = Number(years[years.length - 1]);
+      if (!year || year < 1000 || year > 2100) return label + ': год должен быть между 1000 и 2100';
+      return null;
+    };
+    if (precision === 'between') return single(value);
+    return single(value);
+  }
+
+  function validatePerson(form, data) {
+    if (!data.first) return { field: 'first', message: 'Укажите хотя бы имя.' };
+    if (data.first.length < 2) return { field: 'first', message: 'Имя слишком короткое — минимум 2 символа.' };
+    if (data.first.length > 120) return { field: 'first', message: 'Имя длиннее 120 символов.' };
+
+    const birthProblem = dateProblem(form.elements.birth.value, form.elements.birthPrecision.value, 'Дата рождения');
+    if (birthProblem) return { field: 'birth', message: birthProblem };
+    const deathProblem = form.elements.alive.checked
+      ? null
+      : dateProblem(form.elements.death.value, form.elements.deathPrecision.value, 'Дата смерти');
+    if (deathProblem) return { field: 'death', message: deathProblem };
+
+    const birth = I.parseDate(data.birth);
+    const death = I.parseDate(data.death);
+    if (birth.year && death.year && death.year < birth.year) {
+      return { field: 'death', message: 'Дата смерти раньше даты рождения — проверьте годы.' };
+    }
+    if (birth.year && birth.year > 2100) return { field: 'birth', message: 'Год рождения из будущего.' };
+    return null;
+  }
+
+  function showFormError(problem) {
+    els.formError.textContent = problem.message;
+    els.formError.hidden = false;
+    const element = els.form.elements[problem.field];
+    if (element) {
+      element.setAttribute('aria-invalid', 'true');
+      setEditorTab(element.closest('[data-editor-pane="person"]') ? 'person' : 'main');
+      element.focus();
+    }
+  }
+
+  /** Опекун или приёмный родитель не занимает место кровного. */
+  function bloodParentsOf(person) {
+    const types = (person && person.parentTypes) || {};
+    return ((person && person.parents) || []).filter((id) => {
+      const type = types[id];
+      return type !== 'adoptive' && type !== 'foster';
+    });
+  }
+
   function onFormSubmit(event) {
     event.preventDefault();
     if (!canEdit()) {
@@ -1277,14 +1336,8 @@
     }
     const form = els.form;
     const first = form.elements.first.value.trim();
-    if (!first) {
-      els.formError.textContent = 'Укажите хотя бы имя.';
-      els.formError.hidden = false;
-      form.elements.first.setAttribute('aria-invalid', 'true');
-      form.elements.first.focus();
-      return;
-    }
-    form.elements.first.removeAttribute('aria-invalid');
+    els.formError.hidden = true;
+    for (const element of Array.from(form.elements)) element.removeAttribute('aria-invalid');
 
     const data = {
       first: first,
@@ -1313,6 +1366,12 @@
       bio: form.elements.bio.value.trim()
     };
 
+    const problem = validatePerson(form, data);
+    if (problem) {
+      showFormError(problem);
+      return;
+    }
+
     pushHistory();
 
     if (state.ctx && state.ctx.mode === 'edit') {
@@ -1338,8 +1397,10 @@
     );
     state.family.persons.push(person);
 
-    if (state.ctx && state.ctx.kind && state.ctx.anchorId) {
-      linkNewPerson(person, state.ctx.kind, state.ctx.anchorId);
+    const createdKind = state.ctx && state.ctx.kind;
+    const createdAnchor = state.ctx && state.ctx.anchorId;
+    if (createdKind && createdAnchor) {
+      linkNewPerson(person, createdKind, createdAnchor);
     }
 
     save();
@@ -1347,6 +1408,15 @@
     closeForm();
     highlight(person.id);
     toast(nameOf(person) + ' добавлен(а) в дерево');
+
+    // брат или сестра без общих родителей: просим добавить родителя, потом свяжем
+    if (createdKind === 'sibling' && !(person.parents || []).length && createdAnchor) {
+      state.pendingSibling = person.id;
+      toast('Теперь добавьте общего родителя — брат или сестра свяжутся автоматически');
+      setTimeout(() => {
+        openForm({ mode: 'create', kind: 'parent', anchorId: createdAnchor });
+      }, 600);
+    }
   }
 
   function linkNewPerson(person, kind, anchorId) {
@@ -1354,14 +1424,20 @@
     if (!anchor) return;
 
     if (kind === 'parent') {
-      person.parents = unique((person.parents || []).concat([anchor.id]));
-      const existing = (anchor.parents || []).filter((id) => id !== person.id);
-      if (existing.length === 1) {
-        const other = personById(existing[0]);
-        if (other) {
-          person.spouses = unique((person.spouses || []).concat([other.id]));
-          other.spouses = unique((other.spouses || []).concat([person.id]));
+      anchor.parents = unique((anchor.parents || []).concat([person.id]));
+      const parents = (anchor.parents || []).map(personById).filter(Boolean);
+      if (parents.length === 2) {
+        const [a, b] = parents;
+        a.spouses = unique((a.spouses || []).concat([b.id]));
+        b.spouses = unique((b.spouses || []).concat([a.id]));
+      }
+      // брат или сестра ждал общего родителя — связываем
+      if (state.pendingSibling) {
+        const sibling = personById(state.pendingSibling);
+        if (sibling) {
+          sibling.parents = unique((sibling.parents || []).concat(anchor.parents.filter((id) => id !== sibling.id)));
         }
+        state.pendingSibling = null;
       }
     } else if (kind === 'child') {
       const parentsList = [anchor.id];
@@ -1954,7 +2030,19 @@
 
   /* ── Печать и SVG ────────────────────────────────────────────── */
 
-  function printTree() {
+  function printTree(paper) {
+    let styleTag = null;
+    if (paper === 'a3') {
+      styleTag = document.createElement('style');
+      styleTag.textContent = '@page { size: A3 landscape; margin: 8mm; }';
+      document.head.appendChild(styleTag);
+    }
+    const cleanup = () => {
+      if (styleTag) styleTag.remove();
+      styleTag = null;
+    };
+    window.addEventListener('afterprint', cleanup, { once: true });
+    setTimeout(cleanup, 4000);
     if (state.section !== 'tree') openSection('tree');
     document.body.classList.add('is-printing');
 
@@ -1974,6 +2062,205 @@
     setTimeout(restore, 2500);
 
     window.print();
+  }
+
+
+  /* ── Экспорт и печать ────────────────────────────────────────── */
+
+  const EXPORT_GROUPS = [
+    {
+      id: 'tree',
+      items: [
+        { icon: '📄', title: 'PDF: древо', sub: 'Классическая схема как на экране', run: () => printTree() },
+        { icon: '📄', title: 'PDF: веерная диаграмма', sub: 'Компактно по поколениям, удобно для печати', badge: 'скоро' },
+        { icon: '📄', title: 'PDF: круговая диаграмма', sub: 'Радиальная схема по ветвям', badge: 'скоро' },
+        { icon: '🖼', title: 'SVG: древо', sub: 'Для презентаций и печати', run: () => downloadSvg() },
+        { icon: '🖼', title: 'PNG: древо', sub: 'Картинка для мессенджеров и документов', run: () => downloadPng() },
+        { icon: '📄', title: 'PDF: для печати, А3', sub: 'Большой лист — удобно рассматривать', run: () => printTree('a3') },
+        { icon: '📄', title: 'PDF: для печати, плоттер', sub: 'Широкий формат', badge: 'скоро' }
+      ]
+    },
+    {
+      id: 'print',
+      items: [
+        { icon: '🖨', title: 'Распечатать древо', sub: 'A4, альбомная ориентация', run: () => printTree() },
+        { icon: '🖨', title: 'Распечатать древо, A3', sub: 'Большой лист', run: () => printTree('a3') },
+        { icon: '📋', title: 'Распечатать список людей', sub: 'Таблица с датами и местами', run: () => printPeople() }
+      ]
+    },
+    {
+      id: 'data',
+      items: [
+        { icon: '💾', title: 'Офлайн-версия древа', sub: 'Копия для просмотра на компьютере — без интернета', badge: 'новое', run: () => downloadOffline() },
+        { icon: '📄', title: 'Экспорт GEDCOM', sub: 'Резервная копия древа в формате .GED', run: () => exportGedcom() },
+        { icon: '☁', title: 'Резервная копия в облако', sub: 'Автоматическое сохранение', badge: 'скоро' }
+      ]
+    },
+    {
+      id: 'reports',
+      items: [
+        { icon: '📊', title: 'Отчёт: Дашборд древа', sub: 'Статистика по древу, география семьи', run: () => { closeExport(); openSection('stats'); } },
+        { icon: '📋', title: 'Списки (CSV)', sub: 'Персоны, даты рождения и смерти', run: () => downloadCsv() },
+        { icon: '🗺', title: 'География семьи', sub: 'Карта мест рождения и жизни', run: () => { closeExport(); openSection('places'); } }
+      ]
+    }
+  ];
+
+  function openExport(tab) {
+    renderExport(tab || state.exportTab || 'tree');
+    els.exportModal.hidden = false;
+  }
+
+  function closeExport() {
+    els.exportModal.hidden = true;
+  }
+
+  function renderExport(tab) {
+    state.exportTab = tab;
+    for (const button of els.exportTabs.querySelectorAll('[data-export-tab]')) {
+      button.classList.toggle('is-active', button.dataset.exportTab === tab);
+    }
+    const group = EXPORT_GROUPS.find((item) => item.id === tab) || EXPORT_GROUPS[0];
+    els.exportList.innerHTML = group.items
+      .map((item, index) => {
+        const soon = item.badge === 'скоро';
+        return (
+          '<button type="button" class="export-item' + (soon ? ' export-item--soon' : '') +
+          '" data-export-item="' + tab + ':' + index + '"' + (soon ? ' aria-disabled="true"' : '') + '>' +
+          '<span class="export-item__icon">' + item.icon + '</span>' +
+          '<span class="export-item__text">' +
+            '<span class="export-item__title">' + item.title + '</span>' +
+            '<span class="export-item__sub">' + item.sub + '</span>' +
+          '</span>' +
+          (item.badge ? '<span class="export-item__badge' + (item.badge === 'новое' ? ' export-item__badge--new' : '') + '">' + item.badge + '</span>' : '') +
+          (soon ? '' : '<span class="export-item__arrow">›</span>') +
+          '</button>'
+        );
+      })
+      .join('');
+  }
+
+  function runExportItem(key) {
+    const [tab, index] = String(key).split(':');
+    const group = EXPORT_GROUPS.find((item) => item.id === tab);
+    const item = group && group.items[Number(index)];
+    if (!item || item.badge === 'скоро') {
+      toast('Скоро появится');
+      return;
+    }
+    if (typeof item.run === 'function') item.run();
+  }
+
+  function downloadPng() {
+    const svg = I.treeToSvg(state.tree, { title: state.family.title || 'Семейное древо' });
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const image = new Image();
+    image.onload = () => {
+      const scale = 2;
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width * scale;
+      canvas.height = image.height * scale;
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((png) => {
+        if (!png) {
+          toast('Не удалось сделать PNG');
+          return;
+        }
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(png);
+        link.download = 'drevo-' + todayStamp() + '.png';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        toast('PNG сохранён');
+      }, 'image/png');
+      URL.revokeObjectURL(url);
+    };
+    image.onerror = () => toast('Не удалось сделать PNG');
+    image.src = url;
+  }
+
+  function downloadCsv() {
+    const persons = state.family.persons;
+    const head = ['Фамилия', 'Имя', 'Отчество', 'Девичья фамилия', 'Пол', 'Статус', 'Дата рождения', 'Место рождения', 'Место проживания', 'Дата смерти', 'Место смерти', 'Захоронение', 'Примечание'];
+    const rows = persons.map((person) => [
+      person.last, person.first, person.middle, person.maiden,
+      person.sex === 'f' ? 'женский' : person.sex === 'u' ? 'не указан' : 'мужской',
+      I.lifeLabel(person), person.birth, person.birthPlace, person.residence,
+      person.death, person.deathPlace, person.burialPlace, person.note
+    ]);
+    const escape = (value) => '"' + String(value == null ? '' : value).replace(/"/g, '""') + '"';
+    const csv = '\ufeff' + [head].concat(rows).map((row) => row.map(escape).join(';')).join('\r\n');
+    downloadBlob('drevo-' + todayStamp() + '.csv', csv, 'text/csv;charset=utf-8');
+    toast('Список людей сохранён в CSV (открывается в Excel)');
+  }
+
+  function downloadOffline() {
+    const svg = I.treeToSvg(state.tree, { title: state.family.title || 'Семейное древо' });
+    const rows = state.family.persons
+      .slice()
+      .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'ru'))
+      .map((person) => {
+        const years = [person.birth, person.death].filter(Boolean).join(' — ');
+        return '<li><b>' + escapeHtml(nameOf(person)) + '</b>' + (years ? ' · ' + escapeHtml(years) : '') +
+          (person.note ? '<br><span>' + escapeHtml(person.note) + '</span>' : '') + '</li>';
+      })
+      .join('');
+    const html =
+      '<!doctype html><html lang="ru"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<title>' + escapeHtml(state.family.title || 'Семейное древо') + '</title>' +
+      '<style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:24px;color:#14201b;background:#f6f8f7}' +
+      'h1{font-size:20px;margin:0 0 4px}p{color:#5c6b66;margin:0 0 16px;font-size:13px}' +
+      '.tree{background:#fff;border-radius:16px;padding:12px;overflow:auto;box-shadow:0 8px 30px rgba(20,40,32,.08)}' +
+      'svg{max-width:100%;height:auto}ul{margin:20px 0 0;padding:0;list-style:none;display:grid;gap:6px}' +
+      'li{background:#fff;border-radius:10px;padding:8px 12px;font-size:13px}li span{color:#5c6b66;font-size:12px}' +
+      '</style></head><body><h1>' + escapeHtml(state.family.title || 'Семейное древо') + '</h1>' +
+      '<p>Офлайн-копия от ' + new Date().toLocaleDateString('ru-RU') + ' · ' + state.family.persons.length + ' человек</p>' +
+      '<div class="tree">' + svg + '</div><ul>' + rows + '</ul></body></html>';
+    downloadBlob('drevo-offline-' + todayStamp() + '.html', html, 'text/html;charset=utf-8');
+    toast('Офлайн-версия сохранена — открывается двойным щелчком');
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function printPeople() {
+    const persons = state.family.persons.slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'ru'));
+    const rows = persons
+      .map((person) => '<tr><td>' + escapeHtml(nameOf(person)) + '</td><td>' + escapeHtml(person.birth) +
+        '</td><td>' + escapeHtml(person.death) + '</td><td>' + escapeHtml(person.birthPlace) + '</td></tr>')
+      .join('');
+    const html = '<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Список людей</title>' +
+      '<style>body{font-family:system-ui,sans-serif;padding:16px}table{border-collapse:collapse;width:100%;font-size:12px}' +
+      'th,td{border-bottom:1px solid #ddd;padding:6px;text-align:left}h1{font-size:16px}</style></head><body>' +
+      '<h1>' + escapeHtml(state.family.title || 'Семейное древо') + ' — список людей</h1>' +
+      '<table><thead><tr><th>Человек</th><th>Рождение</th><th>Смерть</th><th>Место рождения</th></tr></thead><tbody>' +
+      rows + '</tbody></table></body></html>';
+    const frame = document.createElement('iframe');
+    frame.style.position = 'fixed';
+    frame.style.right = '0';
+    frame.style.bottom = '0';
+    frame.style.width = '0';
+    frame.style.height = '0';
+    frame.style.border = '0';
+    document.body.appendChild(frame);
+    const doc = frame.contentWindow.document;
+    doc.open();
+    doc.write(html);
+    doc.close();
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+    setTimeout(() => frame.remove(), 2000);
   }
 
   function downloadSvg() {
@@ -2215,7 +2502,7 @@
           fact('Смерть', [person.death, person.deathPlace].filter(Boolean).join(' · ')) +
           fact('Захоронение', person.burialPlace) +
         '</dl>' +
-        (person.bio ? '<p class="section-title">О человеке</p><p class="bio">' + bioHtml(person.bio) + '</p>' : '') +
+        (person.bio ? bioBlock(person.bio) : '') +
         group('Родители', card.parents) +
         group('Супруги', card.spouses) +
         group('Дети', card.children) +
@@ -2727,7 +3014,10 @@
 
   function openBio() {
     if (!canEdit()) return;
-    els.bioText.value = els.form.elements.bio.value || '';
+    const raw = String(els.form.elements.bio.value || '');
+    const heading = /^#\s*(.+)\n/.exec(raw);
+    els.bioTitle.value = heading ? heading[1].trim() : '';
+    els.bioText.value = heading ? raw.slice(heading[0].length) : raw;
     updateBioCount();
     els.bioModal.hidden = false;
     els.bioText.focus();
@@ -2771,6 +3061,18 @@
     updateBioCount();
   }
 
+  /** Биография с заголовком «# …». */
+  function bioBlock(text) {
+    const raw = String(text || '');
+    const heading = /^#\s*(.+)\n/.exec(raw);
+    const body = heading ? raw.slice(heading[0].length) : raw;
+    return (
+      '<p class="section-title">О человеке</p>' +
+      (heading ? '<h4 class="bio__title">' + attr(heading[1].trim()) + '</h4>' : '') +
+      '<p class="bio">' + bioHtml(body) + '</p>'
+    );
+  }
+
   /** Простое форматирование биографии: **жирный** и _курсив_. */
   function bioHtml(text) {
     return attr(text)
@@ -2811,6 +3113,14 @@
     els.kinSearch.hidden = true;
     els.kinList.innerHTML = '';
     els.kinQuery.value = '';
+    const fullParents = bloodParentsOf(anchor).length >= 2;
+    for (const key of ['father', 'mother']) {
+      const button = els.kinModal.querySelector('[data-kin-rel="' + key + '"]');
+      if (!button) continue;
+      button.classList.toggle('kin__btn--muted', fullParents);
+      button.disabled = fullParents;
+      button.title = fullParents ? 'Оба кровных родителя уже есть' : '';
+    }
     setKinTab('new');
     els.kinModal.hidden = false;
   }
@@ -2921,6 +3231,11 @@
     if (!anchor) return;
     const relation = KIN_RELATIONS[relationKey];
     if (!relation) return;
+
+    if (relation.kind === 'parent' && bloodParentsOf(anchor).length >= 2) {
+      toast('У этого человека уже есть оба кровных родителя. Второго отца или мать можно добавить только как опекуна или приёмного родителя.');
+      return;
+    }
 
     if (state.kinTab === 'existing') {
       state.kinRelation = relationKey;
@@ -3466,6 +3781,34 @@
 
     els.authError.hidden = true;
     els.authError.classList.remove('is-info');
+
+    const fail = (message) => {
+      els.authError.textContent = message;
+      els.authError.hidden = false;
+    };
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      fail('Укажите почту вида name@mail.ru');
+      return;
+    }
+    if (mode !== 'recover' && String(password).length < 6) {
+      fail('Пароль должен быть не короче 6 символов');
+      return;
+    }
+    if (register) {
+      const words = name.split(/\s+/).filter(Boolean);
+      if (words.length < 2) {
+        fail('Укажите настоящее имя и фамилию — так вас увидят родные в древе');
+        form.elements.name.focus();
+        return;
+      }
+      if (!/^[А-Яа-яЁёA-Za-z\-\s]{2,60}$/.test(name)) {
+        fail('Имя и фамилия — только буквы, пробел и дефис');
+        form.elements.name.focus();
+        return;
+      }
+    }
+
     els.authSubmit.disabled = true;
     const label = els.authSubmit.textContent;
     els.authSubmit.textContent = mode === 'recover' ? 'Отправляю…' : register ? 'Создаю…' : 'Вхожу…';
@@ -3896,7 +4239,7 @@
         return;
       }
       const card = event.target.closest('.node');
-      if (card) openPerson(card.dataset.id);
+      if (card) select(card.dataset.id);
     });
 
     els.nodes.addEventListener('keydown', (event) => {
@@ -3904,7 +4247,7 @@
       const card = event.target.closest('.node');
       if (!card) return;
       event.preventDefault();
-      openPerson(card.dataset.id);
+      select(card.dataset.id);
     });
 
     /* перетаскивание карточек: смещения сохраняются в базе */
@@ -4420,7 +4763,8 @@
     els.bioStart.addEventListener('click', () => els.bioText.focus());
     els.bioCancel.addEventListener('click', closeBio);
     els.bioSave.addEventListener('click', () => {
-      els.form.elements.bio.value = els.bioText.value;
+      const heading = String(els.bioTitle.value || '').trim();
+      els.form.elements.bio.value = (heading ? '# ' + heading + '\n' : '') + els.bioText.value;
       updateEditorProgress();
       closeBio();
       toast('Биография сохранена в карточке — не забудьте нажать «Сохранить»');
@@ -4581,8 +4925,17 @@
     });
     els.storyDelete.addEventListener('click', () => removeStory(state.storyEdit));
 
-    $('#btnPrint').addEventListener('click', printTree);
-    $('#btnSvg').addEventListener('click', downloadSvg);
+    $('#btnPrint').addEventListener('click', () => printTree());
+    $('#btnSvg').addEventListener('click', () => openExport('tree'));
+    els.exportTabs.addEventListener('click', (event) => {
+      const tab = event.target.closest('[data-export-tab]');
+      if (tab) renderExport(tab.dataset.exportTab);
+    });
+    els.exportList.addEventListener('click', (event) => {
+      const item = event.target.closest('[data-export-item]');
+      if (item) runExportItem(item.dataset.exportItem);
+    });
+    $('#exportClose').addEventListener('click', closeExport);
 
     /* роль (локальный режим) и тема */
     els.roleSelect.addEventListener('change', () => {

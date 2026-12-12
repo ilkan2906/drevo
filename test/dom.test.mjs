@@ -137,7 +137,7 @@ check('плюс на карточке открывает пикер', /act === '
 
 
 /* большое окно по клику на карточку и тёмная тема */
-check('клик по карточке открывает большое окно', /function openPerson/.test(app) && /act === 'relatives'[\s\S]{0,200}openPerson|if \(card\) openPerson/.test(app));
+check('большое окно открывается по карандашу', /function openPerson/.test(app) && /act === 'edit'[\s\S]{0,120}openForm/.test(app));
 check('есть режим просмотра', /context\.mode !== 'view'/.test(app) && /els\.form\.classList\.add\('is-readonly'\)/.test(app));
 check('в окне есть кнопки Редактировать и Сохранить', html.includes('id="btnFormEdit"') && html.includes('id="btnFormSubmit"'));
 check('тёмная тема без кислотно-зелёного', !css.includes('--accent: #57b894') && /\[data-theme="dark"\][\s\S]{0,260}--accent: #7aa2f7/.test(css));
@@ -153,6 +153,22 @@ check('в биографии есть панель форматирования'
 check('service worker обновляет файлы из сети', /fetch\(request\)[\s\S]{0,300}caches\.match\(request\)/.test(read('public/sw.js')));
 check('версия кэша поднята', /drevo-v3/.test(read('public/sw.js')));
 check('миграция 0008 добавляет life_status', /add column if not exists life_status/.test(read('supabase/migrations/0008_life_status.sql')));
+
+
+/* проверки полей, родители, экспорт, биография */
+check('родитель добавляется выше ребёнка (связь в правильную сторону)', /kind === 'parent'\) \{\s*anchor\.parents = unique/.test(app));
+check('есть проверка формата даты', /function dateProblem/.test(app));
+check('проверки применяются при сохранении', /const problem = validatePerson\(form, data\)/.test(app));
+check('нельзя добавить третьего кровного родителя', /bloodParentsOf\(anchor\)\.length >= 2/.test(app));
+check('брат без родителей ведёт к добавлению родителя', /pendingSibling/.test(app));
+check('пол в «Основном»', /data-editor-pane="main"[\s\S]{0,6000}name="sex"/.test(html));
+check('в большом окне нет кнопок ＋ Родитель', !html.includes('data-editor-add'));
+check('клик по карточке только подсвечивает', /if \(card\) select\(card\.dataset\.id\)/.test(app));
+check('подсветка включает братьев и сестёр', /sibling/.test(app.slice(app.indexOf('function relatedIds'), app.indexOf('function applySelectionStyles'))));
+check('окно экспорта с четырьмя вкладками', html.includes('id="exportModal"') && (html.match(/data-export-tab=/g) || []).length === 4);
+check('экспорт: офлайн-копия и CSV', /function downloadOffline/.test(app) && /function downloadCsv/.test(app));
+check('биография: заголовок и зона загрузки', html.includes('id="bioTitle"') && html.includes('bio-win__upload'));
+check('регистрация требует имя и фамилию', /Укажите настоящее имя и фамилию/.test(app));
 
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
 process.exit(failed ? 1 : 0);
