@@ -446,6 +446,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .chip--muted { cursor: default; color: var(--muted); }
 .chip--muted:hover { background: var(--surface-2); border-color: var(--line); }
+.chip--root {
+  background: var(--accent-soft, #e8f0ff);
+  border-color: var(--accent, #2f6fed);
+  color: var(--accent, #2f6fed);
+  font-weight: 600;
+  cursor: pointer;
+}
 
 .bio {
   margin: 0;

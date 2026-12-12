@@ -168,12 +168,24 @@
         if (birthPlace) lines.push('2 PLAC ' + birthPlace);
       }
 
+      const residence = clean(person.residence, 200);
+      if (residence) {
+        lines.push('1 RESI');
+        lines.push('2 PLAC ' + residence);
+      }
+
       const death = toGedcomDate(person.death);
       const deathPlace = clean(person.deathPlace, 200);
       if (death || deathPlace) {
         lines.push('1 DEAT');
         if (death) lines.push('2 DATE ' + death);
         if (deathPlace) lines.push('2 PLAC ' + deathPlace);
+      }
+
+      const burial = clean(person.burialPlace, 200);
+      if (burial) {
+        lines.push('1 BURI');
+        lines.push('2 PLAC ' + burial);
       }
 
       if (person.bio) {
@@ -289,6 +301,8 @@
       const birth = find(record, 'BIRT');
       const death = find(record, 'DEAT');
       const notes = findAll(record, 'NOTE').map((node) => node.value.trim()).filter(Boolean);
+      const resi = find(record, 'RESI');
+      const buri = find(record, 'BURI');
 
       const person = {
         id: id,
@@ -300,6 +314,8 @@
         birthPlace: birth && find(birth, 'PLAC') ? clean(find(birth, 'PLAC').value, 200) : '',
         death: death && find(death, 'DATE') ? fromGedcomDate(find(death, 'DATE').value) : '',
         deathPlace: death && find(death, 'PLAC') ? clean(find(death, 'PLAC').value, 200) : '',
+        residence: resi && find(resi, 'PLAC') ? clean(find(resi, 'PLAC').value, 200) : '',
+        burialPlace: buri && find(buri, 'PLAC') ? clean(find(buri, 'PLAC').value, 200) : '',
         bio: notes.join('\n\n'),
         parents: [],
         spouses: []

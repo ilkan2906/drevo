@@ -106,5 +106,35 @@ check('цикл/битые ссылки не ломают раскладку', !
 const empty = TreeLayout.compute({ persons: [] });
 check('пустое дерево считается', empty.nodes.length === 0 && empty.links.length === 0);
 
+
+/* перестройка древа от выбранной персоны */
+const rerootFamily = {
+  persons: [
+    { id: 'g', first: 'Дед', parents: [], spouses: ['gm'] },
+    { id: 'gm', first: 'Баба', sex: 'f', parents: [], spouses: ['g'] },
+    { id: 'f', first: 'Отец', parents: ['g'], spouses: ['m'] },
+    { id: 'm', first: 'Мать', sex: 'f', parents: [], spouses: ['f'] },
+    { id: 'me', first: 'Я', parents: ['f', 'm'] },
+    { id: 'bro', first: 'Брат', parents: ['f', 'm'] },
+    { id: 'uncle', first: 'Дядя', parents: ['g'] }
+  ]
+};
+const plain = TreeLayout.compute(rerootFamily);
+const rooted = TreeLayout.compute(rerootFamily, { rootId: 'bro' });
+const xOf = (tree, id) => tree.nodes.find((n) => n.id === id).x;
+const rowOf = (tree, id) => tree.nodes.find((n) => n.id === id).row;
+check('перестройка ставит ветку персоны первой', xOf(rooted, 'bro') < xOf(rooted, 'uncle'), xOf(rooted, 'bro') + ' / ' + xOf(rooted, 'uncle'));
+check('перестройка не меняет ряды', ['g', 'f', 'me', 'bro'].every((id) => rowOf(plain, id) === rowOf(rooted, id)));
+check('перестройка не теряет людей', rooted.nodes.length === plain.nodes.length);
+let rootHits = 0;
+for (let i = 0; i < rooted.nodes.length; i += 1) {
+  for (let j = i + 1; j < rooted.nodes.length; j += 1) {
+    const a = rooted.nodes[i];
+    const b = rooted.nodes[j];
+    if (Math.abs(a.x - b.x) < 170 && Math.abs(a.y - b.y) < 200) rootHits += 1;
+  }
+}
+check('перестройка без наложений', rootHits === 0, rootHits);
+
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
 process.exit(failed ? 1 : 0);

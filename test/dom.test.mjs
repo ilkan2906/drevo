@@ -98,5 +98,19 @@ check('config.js объявляет оба поля', /supabaseUrl:/.test(config
 check('клиент включает облако только при URL и ключе', /const ready = \(\) => Boolean\(BASE && ANON\)/.test(api));
 check('в конфиге только публикуемый ключ', !/sb_secret_/.test(config) && !/service_role\s*[:=]/.test(config));
 
+
+/* места проживания/захоронения и перестройка древа */
+const mig6 = read('supabase/migrations/0006_places.sql');
+check('в форме есть место проживания', html.includes('name="residence"'));
+check('в форме есть место захоронения', html.includes('name="burialPlace"'));
+check('форма заполняет новые поля', /'birthPlace', 'residence', 'deathPlace', 'burialPlace'/.test(app));
+check('карточка человека показывает проживание и захоронение', app.includes("fact('Проживание'") && app.includes("fact('Захоронение'"));
+check('API читает residence и burial_place', api.includes('row.residence') && api.includes('row.burial_place'));
+check('миграция 0006 добавляет колонки', /add column if not exists residence/.test(mig6) && /add column if not exists burial_place/.test(mig6));
+check('в меню нет пункта «Проверить персону»', !/act: 'check'/.test(app));
+check('перестройка древа передаёт rootId в раскладку', /TreeLayout\.compute\(\{ persons: visiblePersons\(\) \}, \{ rootId: state\.rootId \}\)/.test(app));
+check('чип «Древо от персоны» есть в разметке', html.includes('id="treeRootChip"'));
+check('раскладка знает про rootId', read('public/js/layout.js').includes('opts.rootId'));
+
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
 process.exit(failed ? 1 : 0);

@@ -36,7 +36,8 @@
       .map((s) => (typeof s === 'string' ? s : s && s.id))
       .filter(Boolean);
 
-  function compute(family) {
+  function compute(family, options) {
+    const opts = options || {};
     const persons = ((family && family.persons) || []).filter((p) => p && p.id);
     const byId = new Map();
     for (const p of persons) if (!byId.has(p.id)) byId.set(p.id, p);
@@ -177,9 +178,42 @@
       if (parent) parent.children.push(unit);
     }
 
+    /* ── 4b. Перестройка от персоны: близкие к ней ветки — первыми ──── */
+    let rootUnit = null;
+    let distToRoot = null;
+    if (opts.rootId) {
+      rootUnit =
+        units.find((unit) => unit.members.some((m) => String(m.id) === String(opts.rootId))) ||
+        null;
+    }
+    if (rootUnit) {
+      const unitByIdTmp = new Map(units.map((unit) => [unit.id, unit]));
+      distToRoot = new Map([[rootUnit.id, 0]]);
+      const queue = [rootUnit];
+      while (queue.length) {
+        const current = queue.shift();
+        const around = [];
+        const parent = current.parentId ? unitByIdTmp.get(current.parentId) : null;
+        if (parent) around.push(parent);
+        for (const child of current.children) around.push(child);
+        for (const next of around) {
+          if (distToRoot.has(next.id)) continue;
+          distToRoot.set(next.id, distToRoot.get(current.id) + 1);
+          queue.push(next);
+        }
+      }
+    }
+    const nearRoot = (unit) =>
+      distToRoot && distToRoot.has(unit.id) ? distToRoot.get(unit.id) : 10000;
+
     /* ── 5. Ряды: ребёнок ровно на ряд ниже всех своих родителей ─────── */
     const sortedChildren = (unit) =>
       unit.children.slice().sort((a, b) => {
+        if (distToRoot) {
+          const nearA = nearRoot(a);
+          const nearB = nearRoot(b);
+          if (nearA !== nearB) return nearA - nearB;
+        }
         const ya = byId.get(a.childId);
         const yb = byId.get(b.childId);
         const birthA = ya ? yearOf(ya.birth) : null;
@@ -193,6 +227,7 @@
       .filter((unit) => !unit.parentId)
       .sort(
         (a, b) =>
+          (distToRoot ? nearRoot(a) - nearRoot(b) : 0) ||
           unitRank(a) - unitRank(b) ||
           unitBirth(a) - unitBirth(b) ||
           displayName(a.members[0]).localeCompare(displayName(b.members[0]), 'ru')

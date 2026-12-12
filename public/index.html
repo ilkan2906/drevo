@@ -94,6 +94,7 @@
         <option value="">Все фамилии</option>
       </select>
       <button type="button" class="chip" id="treeBranch" hidden>Только ветка</button>
+      <button type="button" class="chip chip--root" id="treeRootChip" hidden>От персоны</button>
       <button type="button" class="chip" id="treeResetPlacement" hidden>Сбросить расстановку</button>
       <button type="button" class="chip chip--muted" id="treeReset" hidden>Сбросить</button>
       <span class="tree-filters__count" id="treeCount"></span>
@@ -183,6 +184,10 @@
         <span>Место рождения</span>
         <input name="birthPlace" autocomplete="off" maxlength="200">
       </label>
+      <label class="field">
+        <span>Место проживания</span>
+        <input name="residence" autocomplete="off" maxlength="200" placeholder="город, страна">
+      </label>
       <label class="field field--check field--wide">
         <input type="checkbox" name="alive" id="personAlive" checked>
         <span>Жив(а) — дата смерти неизвестна</span>
@@ -202,6 +207,10 @@
       <label class="field">
         <span>Место смерти</span>
         <input name="deathPlace" autocomplete="off" maxlength="200">
+      </label>
+      <label class="field">
+        <span>Место захоронения</span>
+        <input name="burialPlace" autocomplete="off" maxlength="200" placeholder="кладбище, город">
       </label>
       <label class="field field--wide">
         <span>Биография и заметки</span>

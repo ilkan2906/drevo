@@ -88,6 +88,7 @@
     treeFilters: $('#treeFilters'),
     treeSurname: $('#treeSurname'),
     treeBranch: $('#treeBranch'),
+  treeRootChip: $('#treeRootChip'),
     treeReset: $('#treeReset'),
     treeResetPlacement: $('#treeResetPlacement'),
     treeCount: $('#treeCount'),
@@ -134,6 +135,7 @@
     section: 'tree',
     people: { query: '', filter: 'all', sort: 'name' },
     treeFilter: { status: 'all', surname: '', branchId: null },
+    rootId: null,
     checkFilter: 'all',
     selfId: null,
     stories: [],
@@ -334,7 +336,7 @@
 
   function render(options) {
     options = options || {};
-    state.tree = TreeLayout.compute({ persons: visiblePersons() });
+    state.tree = TreeLayout.compute({ persons: visiblePersons() }, { rootId: state.rootId });
     const bounds = state.tree.bounds;
 
     els.world.style.width = bounds.width + 'px';
@@ -639,6 +641,11 @@
     els.treeBranch.classList.toggle('is-active', !!branchPerson);
     els.treeBranch.textContent = branchPerson ? 'Ветка: ' + nameOf(branchPerson) : 'Только ветка';
 
+    const rootPerson = state.rootId ? personById(state.rootId) : null;
+    if (state.rootId && !rootPerson) state.rootId = null;
+    els.treeRootChip.hidden = !rootPerson;
+    els.treeRootChip.textContent = rootPerson ? 'Древо от: ' + nameOf(rootPerson) + ' ✕' : 'От персоны';
+
     const active = treeFilterActive();
     els.treeReset.hidden = !active;
     els.treeResetPlacement.hidden = !persons.some(
@@ -750,7 +757,9 @@
 
     const facts =
       fact('Рождение', hideDates ? 'скрыто' : [p.birth, p.birthPlace].filter(Boolean).join(' · ')) +
+      fact('Проживание', p.residence) +
       fact('Смерть', hideDates ? 'скрыто' : [p.death, p.deathPlace].filter(Boolean).join(' · ')) +
+      fact('Захоронение', p.burialPlace) +
       fact('Возраст', hideDates ? 'скрыто' : ageOf(p)) +
       fact('Статус', I.isAlive(p) ? 'жив(а)' : 'умер(ла)');
 
@@ -974,7 +983,7 @@
       if (!p) return;
       els.dialogTitle.textContent = 'Изменить: ' + nameOf(p);
       els.linkHint.textContent = '';
-      ['first', 'middle', 'last', 'maiden', 'birthPlace', 'deathPlace', 'bio'].forEach((key) => {
+      ['first', 'middle', 'last', 'maiden', 'birthPlace', 'residence', 'deathPlace', 'burialPlace', 'bio'].forEach((key) => {
         els.form.elements[key].value = p[key] || '';
       });
       const birth = I.splitPrecision(p.birth);
@@ -1058,10 +1067,12 @@
       sex: form.elements.sex.value === 'f' ? 'f' : form.elements.sex.value === 'u' ? 'u' : 'm',
       birth: I.joinPrecision(form.elements.birth.value, form.elements.birthPrecision.value),
       birthPlace: form.elements.birthPlace.value.trim(),
+      residence: form.elements.residence ? form.elements.residence.value.trim() : '',
       death: form.elements.alive.checked
         ? ''
         : I.joinPrecision(form.elements.death.value, form.elements.deathPrecision.value),
       deathPlace: form.elements.alive.checked ? '' : form.elements.deathPlace.value.trim(),
+      burialPlace: form.elements.burialPlace ? form.elements.burialPlace.value.trim() : '',
       bio: form.elements.bio.value.trim()
     };
 
@@ -1169,7 +1180,7 @@
     }
     const words = q.split(/\s+/);
     const matches = state.family.persons.filter((p) => {
-      const haystack = [p.first, p.last, p.maiden, p.birth, p.death, p.birthPlace, p.deathPlace, p.bio]
+      const haystack = [p.first, p.last, p.maiden, p.birth, p.death, p.birthPlace, p.residence, p.deathPlace, p.burialPlace, p.bio]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
@@ -1960,7 +1971,9 @@
         '</div>' +
         '<dl class="facts">' +
           fact('Рождение', [person.birth, person.birthPlace].filter(Boolean).join(' · ')) +
+          fact('Проживание', person.residence) +
           fact('Смерть', [person.death, person.deathPlace].filter(Boolean).join(' · ')) +
+          fact('Захоронение', person.burialPlace) +
         '</dl>' +
         (person.bio ? '<p class="section-title">О человеке</p><p class="bio">' + attr(person.bio) + '</p>' : '') +
         group('Родители', card.parents) +
@@ -2483,9 +2496,8 @@
       { act: 'add-child', label: 'Добавить ребёнка', show: can },
       { act: 'edit', label: 'Редактировать', show: can },
       { act: 'main', label: 'Сделать главной персоной', show: can, tip: 'Родство будет считаться от него' },
-      { act: 'branch', label: 'Перестроить древо от этой персоны', tip: 'Показать только её ветку' },
+      { act: 'branch', label: 'Перестроить древо от этой персоны', tip: 'Поставить персону в центр и разложить ветки вокруг неё' },
       { act: 'relations', label: 'Редактировать связи', tip: 'Родители, супруги и дети — в карточке справа' },
-      { act: 'check', label: 'Проверить персону', tip: 'Похожие записи и ошибки в датах' },
       { act: 'nonrelatives', label: 'Неродственники', tip: 'Люди без связей с древом' },
       { act: 'history', label: 'История изменений' },
       { act: 'design', label: 'Добавить оформление', tip: 'Настройки карточек и фона' },
@@ -2538,19 +2550,14 @@
       render();
       toast('Главная персона: ' + nameOf(personById(id)));
     } else if (action === 'branch') {
-      state.treeFilter.branchId = id;
+      state.rootId = id;
       closePanel();
-      render({ fit: true });
-      toast('Показано древо от ' + nameOf(personById(id)));
+      render();
+      focusPerson(id, Math.max(state.view.k, 0.8));
+      toast('Древо перестроено от ' + nameOf(personById(id)));
     } else if (action === 'relations') {
       select(id);
       toast('Связи редактируются в карточке справа');
-    } else if (action === 'check') {
-      state.checkFilter = 'all';
-      openSection('check');
-      const report = I.checkTree(state.family.persons);
-      const mine = report.issues.filter((issue) => (issue.ids || []).indexOf(id) !== -1);
-      toast(mine.length ? 'Найдено проблем: ' + mine.length : 'Проблем не найдено');
     } else if (action === 'nonrelatives') {
       state.checkFilter = 'no-family';
       openSection('check');
@@ -3715,6 +3722,12 @@
         render({ fit: true });
         return;
       }
+      if (event.target.closest('#treeRootChip')) {
+        state.rootId = null;
+        render({ fit: true });
+        toast('Древо разложено как раньше');
+        return;
+      }
       if (event.target.closest('#treeBranch')) {
         if (!state.selectedId) return;
         state.treeFilter.branchId =
@@ -3740,6 +3753,7 @@
       }
       if (event.target.closest('#treeReset')) {
         state.treeFilter = { status: 'all', surname: '', branchId: null };
+        state.rootId = null;
         render({ fit: true });
       }
     });
