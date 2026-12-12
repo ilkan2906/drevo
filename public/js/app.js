@@ -69,8 +69,14 @@
     authSubmit: $('#authSubmit'),
     authSwitch: $('#authSwitch'),
     authSwitchText: $('#authSwitchText'),
+    authForgot: $('#authForgot'),
     nameField: $('#nameField'),
     inviteBanner: $('#inviteBanner'),
+
+    recoveryModal: $('#recoveryModal'),
+    recoveryForm: $('#recoveryForm'),
+    recoveryError: $('#recoveryError'),
+    gedFile: $('#gedFile'),
 
     emptyState: $('#emptyState'),
 
@@ -1243,12 +1249,17 @@
     const items = report.issues
       .map((issue) => {
         const personId = issue.ids && issue.ids.length ? issue.ids[0] : null;
+        const canMerge = issue.type === 'duplicate' && canEdit() && issue.ids && issue.ids.length > 1;
         return (
           '<div class="issue issue--' + issue.severity + '">' +
             '<span class="issue__badge">' + labels[issue.severity] + '</span>' +
             '<span class="issue__text">' + attr(issue.message) +
               (personId
                 ? ' <button type="button" class="issue__link" data-person="' + attr(personId) + '">открыть</button>'
+                : '') +
+              (canMerge
+                ? ' <button type="button" class="issue__link" data-merge="' + attr(issue.ids.join(',')) +
+                  '">объединить</button>'
                 : '') +
             '</span>' +
           '</div>'
@@ -1267,15 +1278,24 @@
   }
 
   function renderTreesSection() {
+    const tools =
+      '<div class="view__tools">' +
+        '<button type="button" class="btn" data-gedcom-export="1">Скачать GEDCOM</button>' +
+        '<button type="button" class="btn" data-gedcom-import="1">Загрузить GEDCOM</button>' +
+        '<span class="view__hint" style="margin:0">GEDCOM — общий формат родословных (MyHeritage, Gramps, FamilySearch)</span>' +
+      '</div>';
+
     if (state.mode !== 'remote') {
       return (
+        tools +
         '<p class="view__hint">Сейчас локальный режим: одно древо, данные хранятся в этом браузере.</p>' +
         '<p class="view__hint">Чтобы вести несколько древ и пускать родных по ссылке, подключите Supabase — ключи вставляются в public/js/config.js.</p>'
       );
     }
-    if (!state.trees.length) return '<p class="view__hint">Древ пока нет.</p>';
+    if (!state.trees.length) return tools + '<p class="view__hint">Древ пока нет.</p>';
 
     return (
+      tools +
       state.trees
         .map((tree) => {
           const current = tree.id === state.treeId;
@@ -1721,6 +1741,165 @@
     }
   }
 
+  /* ── Восстановление пароля ──────────────────────────────────── */
+
+  function showRecovery() {
+    els.recoveryModal.hidden = false;
+    els.recoveryForm.reset();
+    els.recoveryError.hidden = true;
+    setTimeout(() => els.recoveryForm.elements.password.focus(), 60);
+  }
+
+  async function onRecoverySubmit(event) {
+    event.preventDefault();
+    const form = els.recoveryForm;
+    const password = form.elements.password.value;
+    const repeat = form.elements.password2.value;
+
+    if (password.length < 8) {
+      els.recoveryError.textContent = 'Пароль должен быть не короче 8 символов.';
+      els.recoveryError.hidden = false;
+      return;
+    }
+    if (password !== repeat) {
+      els.recoveryError.textContent = 'Пароли не совпадают.';
+      els.recoveryError.hidden = false;
+      return;
+    }
+
+    try {
+      await Api.updatePassword(password);
+      els.recoveryModal.hidden = true;
+      toast('Пароль обновлён — вы вошли в аккаунт');
+      await boot();
+    } catch (error) {
+      els.recoveryError.textContent = error.message;
+      els.recoveryError.hidden = false;
+    }
+  }
+
+  /* ── Файлы: резервная копия, GEDCOM ─────────────────────────── */
+
+  function downloadBlob(name, content, type) {
+    const blob = new Blob([content], { type: type || 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  const todayStamp = () => new Date().toISOString().slice(0, 10);
+
+  async function downloadBackup() {
+    try {
+      let payload;
+      if (state.mode === 'remote') {
+        const list = await Api.trees();
+        const trees = [];
+        for (const tree of list.trees) {
+          const data = await Api.getTree(tree.id);
+          let stories = [];
+          try {
+            stories = await Api.stories(tree.id);
+          } catch (e) {
+            stories = [];
+          }
+          trees.push({
+            id: tree.id,
+            title: tree.title,
+            role: tree.role,
+            version: data.tree.version,
+            persons: data.persons,
+            stories: stories
+          });
+        }
+        payload = { format: 'drevo-backup-1', exportedAt: new Date().toISOString(), trees: trees };
+      } else {
+        payload = {
+          format: 'drevo-backup-1',
+          exportedAt: new Date().toISOString(),
+          trees: [
+            {
+              id: 'local',
+              title: state.family.title,
+              role: state.role,
+              persons: state.family.persons,
+              stories: []
+            }
+          ]
+        };
+      }
+      downloadBlob('drevo-backup-' + todayStamp() + '.json', JSON.stringify(payload, null, 2));
+      toast('Копия скачана: ' + payload.trees.length + ' древа(в)' + (state.mode === 'remote' ? ' с историями' : ''));
+    } catch (error) {
+      toast('Не удалось собрать копию: ' + error.message);
+    }
+  }
+
+  function exportGedcom() {
+    const Gedcom = window.DrevoGedcom;
+    if (!Gedcom) {
+      toast('Модуль GEDCOM не загружен');
+      return;
+    }
+    const text = Gedcom.toGedcom({ persons: state.family.persons });
+    downloadBlob('drevo-' + todayStamp() + '.ged', text, 'text/plain;charset=utf-8');
+    toast('GEDCOM скачан — его понимают MyHeritage, Gramps, FamilySearch');
+  }
+
+  function importGedcom(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        if (!canEdit()) {
+          toast('Режим «Только просмотр»: импорт недоступен');
+          return;
+        }
+        const parsed = window.DrevoGedcom.fromGedcom(String(reader.result));
+        if (!parsed.persons.length) throw new Error('пустой файл');
+        const ok = window.confirm(
+          'Импортировать ' + parsed.persons.length + ' человек из GEDCOM?\n\nТекущее содержимое древа будет заменено (Ctrl+Z отменит).'
+        );
+        if (!ok) return;
+        pushHistory();
+        state.family.persons = parsed.persons;
+        state.selectedId = null;
+        closePanel();
+        save();
+        render({ fit: true });
+        toast('Импортировано ' + parsed.persons.length + ' человек');
+      } catch (error) {
+        toast('Не удалось прочитать GEDCOM: ' + error.message);
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  /* ── Объединение дублей ─────────────────────────────────────── */
+
+  function mergeDuplicates(ids) {
+    if (!canEdit() || !ids || ids.length < 2) return;
+    const names = ids.map((id) => nameOf(personById(id))).join(' / ');
+    const ok = window.confirm(
+      'Объединить записи: ' + names + '?\n\nСвязи и данные перейдут в первую запись, остальные исчезнут. Ctrl+Z отменит.'
+    );
+    if (!ok) return;
+
+    pushHistory();
+    const keepId = ids[0];
+    for (const dropId of ids.slice(1)) {
+      state.family.persons = I.mergePersons(state.family.persons, keepId, dropId);
+    }
+    if (state.selectedId && !personById(state.selectedId)) state.selectedId = null;
+    save();
+    render();
+    toast('Записи объединены');
+  }
+
   /* ── Тема ────────────────────────────────────────────────────── */
 
   function applyTheme(theme) {
@@ -1953,15 +2132,30 @@
   /* ── Экран входа ─────────────────────────────────────────────── */
 
   function updateAuthUi() {
-    const register = state.authTab === 'register';
-    els.authTitle.textContent = register ? 'Создать аккаунт' : 'Вход в аккаунт';
-    els.authSub.textContent = register
-      ? 'Один аккаунт — ваш семейный архив. Родных пригласите ссылкой.'
-      : 'Войдите, чтобы открыть своё древо или принять приглашение.';
+    const mode = state.authTab;
+    const register = mode === 'register';
+    const recover = mode === 'recover';
+
+    els.authTitle.textContent = recover
+      ? 'Восстановление пароля'
+      : register
+        ? 'Создать аккаунт'
+        : 'Вход в аккаунт';
+    els.authSub.textContent = recover
+      ? 'Пришлём ссылку на вашу почту — по ней можно задать новый пароль.'
+      : register
+        ? 'Один аккаунт — ваш семейный архив. Родных пригласите ссылкой.'
+        : 'Войдите, чтобы открыть своё древо или принять приглашение.';
     els.nameField.hidden = !register;
-    els.authSubmit.textContent = register ? 'Создать аккаунт' : 'Войти';
-    els.authSwitch.textContent = register ? 'У меня уже есть аккаунт' : 'Зарегистрироваться';
-    els.authSwitchText.textContent = register ? 'Уже зарегистрированы?' : 'Ещё нет аккаунта?';
+    els.authForm.elements.password.parentElement.hidden = recover;
+    els.authForgot.hidden = recover || register;
+    els.authSubmit.textContent = recover ? 'Прислать ссылку' : register ? 'Создать аккаунт' : 'Войти';
+    els.authSwitch.textContent = recover
+      ? 'Вернуться ко входу'
+      : register
+        ? 'У меня уже есть аккаунт'
+        : 'Зарегистрироваться';
+    els.authSwitchText.textContent = recover ? 'Вспомнили пароль?' : register ? 'Уже зарегистрированы?' : 'Ещё нет аккаунта?';
     els.authForm.elements.password.setAttribute(
       'autocomplete',
       register ? 'new-password' : 'current-password'
@@ -1989,7 +2183,8 @@
   async function onAuthSubmit(event) {
     event.preventDefault();
     const form = els.authForm;
-    const register = state.authTab === 'register';
+    const mode = state.authTab;
+    const register = mode === 'register';
     const email = form.elements.email.value.trim();
     const password = form.elements.password.value;
     const name = form.elements.name.value.trim();
@@ -1997,9 +2192,19 @@
     els.authError.hidden = true;
     els.authError.classList.remove('is-info');
     els.authSubmit.disabled = true;
-    els.authSubmit.textContent = register ? 'Создаю…' : 'Вхожу…';
+    const label = els.authSubmit.textContent;
+    els.authSubmit.textContent = mode === 'recover' ? 'Отправляю…' : register ? 'Создаю…' : 'Вхожу…';
 
     try {
+      if (mode === 'recover') {
+        await Api.recover(email);
+        els.authError.classList.add('is-info');
+        els.authError.textContent =
+          'Письмо отправлено на ' + email + '. Откройте ссылку из письма — она приведёт на этот сайт, где можно задать новый пароль.';
+        els.authError.hidden = false;
+        return;
+      }
+
       const result = register
         ? await Api.register(email, password, name)
         : await Api.login(email, password);
@@ -2053,7 +2258,7 @@
       els.authError.hidden = false;
     } finally {
       els.authSubmit.disabled = false;
-      els.authSubmit.textContent = state.authTab === 'register' ? 'Создать аккаунт' : 'Войти';
+      els.authSubmit.textContent = label;
     }
   }
 
@@ -2467,8 +2672,30 @@
     /* вход */
     els.authForm.addEventListener('submit', onAuthSubmit);
     els.authSwitch.addEventListener('click', () => {
-      state.authTab = state.authTab === 'register' ? 'login' : 'register';
+      state.authTab = state.authTab === 'register' ? 'login' : state.authTab === 'recover' ? 'login' : 'register';
       updateAuthUi();
+    });
+
+    els.authForgot.addEventListener('click', () => {
+      state.authTab = 'recover';
+      updateAuthUi();
+      try {
+        els.authForm.elements.email.focus();
+      } catch (e) {
+        /* ignore */
+      }
+    });
+
+    els.recoveryForm.addEventListener('submit', onRecoverySubmit);
+    els.recoveryModal.addEventListener('click', (event) => {
+      if (event.target === els.recoveryModal) els.recoveryModal.hidden = true;
+    });
+
+    $('#btnBackup').addEventListener('click', downloadBackup);
+    els.gedFile.addEventListener('change', () => {
+      const file = els.gedFile.files && els.gedFile.files[0];
+      if (file) importGedcom(file);
+      els.gedFile.value = '';
     });
 
     /* пустой экран */
@@ -2658,12 +2885,28 @@
         if (story) openStoryForm(story);
         return;
       }
+      if (event.target.closest('[data-gedcom-export]')) {
+        exportGedcom();
+        return;
+      }
+      if (event.target.closest('[data-gedcom-import]')) {
+        if (!canEdit()) {
+          toast('Режим «Только просмотр»: импорт недоступен');
+          return;
+        }
+        els.gedFile.click();
+        return;
+      }
+      const mergeButton = event.target.closest('[data-merge]');
+      if (mergeButton) {
+        mergeDuplicates(mergeButton.dataset.merge.split(','));
+        return;
+      }
       if (!event.target.closest('#placesMapBtn')) return;
       showPlacesMap();
     });
 
-    els.storyForm.addEventListener('submit', onStorySubmit);
-    $('#storyCancel').addEventListener('click', closeStoryForm);
+    els.storyForm.addEventListener('submit', onStorySubmit);    $('#storyCancel').addEventListener('click', closeStoryForm);
     els.storyModal.addEventListener('click', (event) => {
       if (event.target === els.storyModal) closeStoryForm();
     });
@@ -2713,6 +2956,7 @@
       if (event.key === 'Escape') {
         if (!els.shareModal.hidden) closeShare();
         else if (!els.storyModal.hidden) closeStoryForm();
+        else if (!els.recoveryModal.hidden) els.recoveryModal.hidden = true;
         else if (!els.accountMenu.hidden) els.accountMenu.hidden = true;
         else if (!els.modal.hidden) closeForm();
         else if (state.section !== 'tree') openSection('tree');
@@ -2762,6 +3006,12 @@
   }
 
   async function boot() {
+    // ссылка из письма о восстановлении пароля
+    if (Api.ready && Api.ready() && Api.acceptRecoveryLink && Api.acceptRecoveryLink()) {
+      showRecovery();
+      return;
+    }
+
     const inviteToken = readInviteToken();
     if (inviteToken) state.inviteToken = inviteToken;
 
@@ -2847,7 +3097,20 @@
     }
     bindEvents();
     applyMode();
+    registerServiceWorker();
     boot();
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+    try {
+      navigator.serviceWorker.register(new URL('sw.js', location.href).href).catch(() => {
+        /* офлайн-режим необязателен */
+      });
+    } catch (e) {
+      /* ignore */
+    }
   }
 
   if (document.readyState === 'loading') {

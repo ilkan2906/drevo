@@ -718,6 +718,75 @@
     return parts.join('');
   }
 
+  /* ── Объединение дублей ─────────────────────────────────────── */
+
+  /**
+   * Сливает two записи об одном человеке: связи и данные переходят в keepId.
+   * Возвращает новый массив persons (исходный не меняется).
+   */
+  function mergePersons(persons, keepId, dropId) {
+    if (!keepId || !dropId || keepId === dropId) return persons;
+    const list = persons.map((p) => Object.assign({}, p));
+    const keep = list.find((p) => p.id === keepId);
+    const drop = list.find((p) => p.id === dropId);
+    if (!keep || !drop) return persons;
+
+    const idsOf = (value) =>
+      (value || [])
+        .map((item) => (typeof item === 'string' ? item : item && item.id))
+        .filter(Boolean);
+
+    const keepParents = idsOf(keep.parents);
+    const keepSpouses = idsOf(keep.spouses);
+
+    for (const parentId of idsOf(drop.parents)) {
+      if (parentId !== keepId && keepParents.indexOf(parentId) === -1) keepParents.push(parentId);
+    }
+    for (const spouseId of idsOf(drop.spouses)) {
+      if (spouseId !== keepId && keepSpouses.indexOf(spouseId) === -1) keepSpouses.push(spouseId);
+    }
+
+    keep.parents = keepParents;
+    keep.spouses = keepSpouses;
+
+    // данные: заполняем пустые поля из удаляемой записи
+    const fields = ['first', 'last', 'maiden', 'birth', 'birthPlace', 'death', 'deathPlace'];
+    for (const field of fields) {
+      if (!String(keep[field] || '').trim() && String(drop[field] || '').trim()) keep[field] = drop[field];
+    }
+    if (drop.bio && drop.bio.trim() && drop.bio.trim() !== String(keep.bio || '').trim()) {
+      keep.bio = [String(keep.bio || '').trim(), drop.bio.trim()].filter(Boolean).join('\n\n');
+    }
+    if (!keep.parentTypes) keep.parentTypes = {};
+    Object.assign(keep.parentTypes, drop.parentTypes || {});
+    if (!keep.spouseTypes) keep.spouseTypes = {};
+    Object.assign(keep.spouseTypes, drop.spouseTypes || {});
+
+    // все ссылки на удаляемого человека ведут теперь на оставшегося
+    const replace = (value) =>
+      (value || []).map((item) => {
+        if (typeof item === 'string') return item === dropId ? keepId : item;
+        if (!item || typeof item !== 'object') return item;
+        return Object.assign({}, item, { id: item.id === dropId ? keepId : item.id });
+      });
+
+    for (const person of list) {
+      if (person.id === dropId) continue;
+      const parents = replace(person.parents).filter((id, index, all) => {
+        const value = typeof id === 'string' ? id : id && id.id;
+        return value !== person.id && all.findIndex((other) => (typeof other === 'string' ? other : other && other.id) === value) === index;
+      });
+      const spouses = replace(person.spouses).filter((id, index, all) => {
+        const value = typeof id === 'string' ? id : id && id.id;
+        return value !== person.id && all.findIndex((other) => (typeof other === 'string' ? other : other && other.id) === value) === index;
+      });
+      person.parents = parents;
+      person.spouses = spouses;
+    }
+
+    return list.filter((person) => person.id !== dropId);
+  }
+
   global.DrevoInsights = {
     MONTHS: MONTHS,
     parseDate: parseDate,
@@ -739,6 +808,7 @@
     places: places,
     kinshipTerms: kinshipTerms,
     kinshipLabel: kinshipLabel,
+    mergePersons: mergePersons,
     treeToSvg: treeToSvg
   };
 })(typeof window !== 'undefined' ? window : globalThis);

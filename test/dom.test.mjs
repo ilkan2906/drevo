@@ -62,8 +62,9 @@ check('CSS подключён', localRefs.includes('css/styles.css'));
 
 const scripts = [...grab(html, /<script src="([^"]+)"/g)];
 check(
-  'порядок скриптов: данные -> раскладка -> аналитика -> конфиг -> api -> приложение',
-  scripts.join(',') === 'js/demo-data.js,js/layout.js,js/insights.js,js/config.js,js/api.js,js/app.js',
+  'порядок скриптов: данные -> раскладка -> аналитика -> gedcom -> конфиг -> api -> приложение',
+  scripts.join(',') ===
+    'js/demo-data.js,js/layout.js,js/insights.js,js/gedcom.js,js/config.js,js/api.js,js/app.js',
   scripts.join(',')
 );
 

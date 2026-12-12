@@ -6,6 +6,9 @@
 <title>Древо семьи</title>
 <meta name="description" content="Семейное дерево с доступом для родных: редакторы добавляют людей, остальные смотрят.">
 <meta name="theme-color" content="#2f7d63">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -56,6 +59,7 @@
   <div class="account-menu" id="accountMenu" hidden>
     <p class="account-menu__name" id="accountName">—</p>
     <p class="account-menu__email" id="accountEmail">—</p>
+    <button type="button" class="btn btn--block" id="btnBackup">Скачать резервную копию</button>
     <button type="button" class="btn btn--block" id="btnLogout">Выйти</button>
     <p class="account-menu__hint">Пароль хранится в виде хеша, древо видят только приглашённые.</p>
   </div>
@@ -264,6 +268,7 @@
       </label>
       <p class="dialog__error" id="authError" hidden></p>
       <button type="submit" class="btn btn--primary btn--block" id="authSubmit">Войти</button>
+      <button type="button" class="link-btn auth-forgot" id="authForgot">Забыли пароль?</button>
     </form>
 
     <p class="screen__switch">
@@ -307,14 +312,37 @@
   </form>
 </div>
 
+<div class="modal" id="recoveryModal" hidden>
+  <form class="dialog" id="recoveryForm" novalidate>
+    <h2 class="dialog__title">Новый пароль</h2>
+    <p class="dialog__hint">Ссылка из письма подтверждена. Задайте новый пароль — он заменит забытый.</p>
+    <div class="grid">
+      <label class="field field--wide">
+        <span>Новый пароль</span>
+        <input name="password" type="password" autocomplete="new-password" minlength="8" placeholder="не короче 8 символов">
+      </label>
+      <label class="field field--wide">
+        <span>Повторите пароль</span>
+        <input name="password2" type="password" autocomplete="new-password" minlength="8">
+      </label>
+    </div>
+    <p class="dialog__error" id="recoveryError" hidden></p>
+    <div class="dialog__actions">
+      <button type="submit" class="btn btn--primary">Сохранить пароль</button>
+    </div>
+  </form>
+</div>
+
 <section class="public-card" id="publicCard" hidden></section>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="importFile" accept="application/json,.json" hidden>
+<input type="file" id="gedFile" accept=".ged,text/plain" hidden>
 
 <script src="js/demo-data.js"></script>
 <script src="js/layout.js"></script>
 <script src="js/insights.js"></script>
+<script src="js/gedcom.js"></script>
 <script src="js/config.js"></script>
 <script src="js/api.js"></script>
 <script src="js/app.js"></script>

@@ -209,6 +209,11 @@
     return { user: toUser(user), trees: trees || [] };
   }
 
+  async function trees() {
+    const list = await rpc('my_trees');
+    return { trees: list || [] };
+  }
+
   async function register(email, password, name) {
     const { response, data } = await rawPost('/auth/v1/signup', {
       email: email,
@@ -399,6 +404,65 @@
     return rpc('accept_invite', { p_token: token });
   }
 
+  /* ── Восстановление пароля ──────────────────────────────────── */
+
+  async function recover(email) {
+    const { response, data } = await rawPost('/auth/v1/recover', { email: email });
+    if (!response.ok) throw authError(response.status, data);
+    return { ok: true };
+  }
+
+  async function updatePassword(password) {
+    const session = readSession();
+    if (!session || !session.access_token) throw new ApiError(401, 'Ссылка восстановления устарела');
+    let response;
+    try {
+      response = await fetch(BASE + '/auth/v1/user', {
+        method: 'PUT',
+        headers: {
+          apikey: ANON,
+          Authorization: 'Bearer ' + session.access_token,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ password: password })
+      });
+    } catch (e) {
+      throw new ApiError(0, 'Нет связи с сервером');
+    }
+    const text = await response.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch (e) {
+      data = null;
+    }
+    if (!response.ok) throw authError(response.status, data);
+    return { ok: true };
+  }
+
+  /** Разбирает ссылку из письма: #access_token=...&refresh_token=...&type=recovery */
+  function acceptRecoveryLink() {
+    const hash = String(location.hash || '').replace(/^#/, '');
+    if (!hash) return false;
+    const params = new URLSearchParams(hash);
+    if (params.get('type') !== 'recovery') return false;
+    const access = params.get('access_token');
+    const refresh = params.get('refresh_token');
+    if (!access) return false;
+    writeSession({
+      access_token: access,
+      refresh_token: refresh || null,
+      expires_at: Date.now() + (Number(params.get('expires_in')) || 3600) * 1000,
+      user: null
+    });
+    try {
+      history.replaceState(null, '', location.pathname + location.search);
+    } catch (e) {
+      /* ignore */
+    }
+    return true;
+  }
+
   /* ── Истории ────────────────────────────────────────────────── */
 
   async function stories(treeId) {
@@ -456,6 +520,7 @@
     ApiError: ApiError,
     ready: ready,
     me: me,
+    trees: trees,
     register: register,
     login: login,
     logout: logout,
@@ -470,6 +535,9 @@
     createInvite: createInvite,
     inviteInfo: inviteInfo,
     acceptInvite: acceptInvite,
+    recover: recover,
+    updatePassword: updatePassword,
+    acceptRecoveryLink: acceptRecoveryLink,
     stories: stories,
     saveStory: saveStory,
     deleteStory: deleteStory,
