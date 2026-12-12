@@ -87,10 +87,14 @@
     </div>
 
     <div class="tree-filters" id="treeFilters" hidden>
-      <button type="button" class="chip chip--view" id="btnTreeView" data-tip="Сколько поколений и кто кровный">▾ Вид древа</button>
-      <button type="button" class="chip is-active" data-tree-filter="all">Все</button>
-      <button type="button" class="chip" data-tree-filter="alive">Живые</button>
-      <button type="button" class="chip" data-tree-filter="dead">Умершие</button>
+      <button type="button" class="view-trigger" id="btnTreeView" data-tip="Сколько поколений и кто кровный">
+        <span class="view-trigger__row">
+          <span class="view-trigger__icon" aria-hidden="true">▼</span>
+          <span class="view-trigger__label">Вид древа</span>
+          <span class="view-trigger__badge" id="viewDepthBadge">7</span>
+        </span>
+        <span class="view-trigger__sub" id="viewCountLabel">0 персон</span>
+      </button>
       <select class="view__select tree-filters__surname" id="treeSurname" aria-label="Фамилия">
         <option value="">Все фамилии</option>
       </select>
@@ -208,7 +212,8 @@
   <input type="range" class="view-pop__range" id="depthRange" min="1" max="7" step="1" value="7">
   <div class="view-pop__scale"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7+</span></div>
   <div class="view-pop__modes" id="viewModes"></div>
-  <button type="button" class="btn btn--primary btn--block" id="btnViewApply">Применить фильтры</button>
+  <button type="button" class="btn btn--primary btn--block view-pop__apply" id="btnViewApply">Применить фильтры</button>
+  <button type="button" class="btn btn--block view-pop__remember" id="btnViewRemember">Запомнить этот режим</button>
 </div>
 
 <div class="modal modal--editor" id="modal" hidden>
@@ -385,37 +390,66 @@
 <!-- Доступ к древу: участники и приглашения -->
 <div class="modal" id="shareModal" hidden>
   <div class="dialog dialog--share">
-    <h2 class="dialog__title">Доступ к древу</h2>
-    <p class="dialog__hint" id="shareHint">Редакторы могут добавлять людей, зрители — только смотреть.</p>
-
-    <div class="members" id="membersList"></div>
-
-    <div class="invite-box" id="inviteBox">
-      <p class="section-title">Пригласить по ссылке</p>
-      <div class="invite-row">
-        <select id="inviteRole" aria-label="Роль приглашённого">
-          <option value="editor">Редактор</option>
-          <option value="viewer">Только просмотр</option>
-        </select>
-        <button type="button" class="btn btn--primary" id="btnCreateInvite">Создать ссылку</button>
+    <div class="share-head">
+      <div class="share-tabs" id="shareTabs">
+        <button type="button" class="share-tab is-active" data-share-tab="share">Поделиться древом</button>
+        <button type="button" class="share-tab" data-share-tab="publish">Опубликовать</button>
       </div>
+      <button type="button" class="icon-btn share-close" id="btnShareClose" aria-label="Закрыть">×</button>
+    </div>
+
+    <div class="share-pane" data-share-pane="share">
+      <h3 class="share-title">Откройте доступ к вашему древу</h3>
+
+      <div class="share-invite">
+        <input id="inviteEmail" type="email" placeholder="Пригласите по email" autocomplete="off" aria-label="Email приглашённого">
+        <select id="inviteRole" aria-label="Роль приглашённого">
+          <option value="viewer">Просмотр древа и персон</option>
+          <option value="editor">Редактирование</option>
+        </select>
+        <button type="button" class="btn btn--primary" id="btnInviteEmail">Пригласить</button>
+      </div>
+
+      <div class="share-note" id="shareNote">
+        <span>Просматривать и редактировать древо могут только зарегистрированные пользователи.</span>
+        <button type="button" class="link-btn" id="btnShareNoteHide">Скрыть</button>
+      </div>
+
+      <p class="share-subtitle">Пользователи, у которых есть доступ</p>
+      <div class="members" id="membersList"></div>
+
+      <p class="dialog__hint" id="shareHint"></p>
+
       <div class="invite-link" id="inviteLink" hidden>
         <input id="inviteUrl" readonly aria-label="Ссылка-приглашение">
         <button type="button" class="btn" id="btnCopyInvite">Копировать</button>
+        <button type="button" class="btn" id="btnMailInvite">Отправить письмом</button>
       </div>
-      <p class="dialog__hint">Ссылка действует 7 дней. Перешедший войдёт в аккаунт и сразу получит выбранную роль.</p>
 
-      <p class="section-title">Публичный просмотр</p>
+      <div class="share-foot">
+        <div class="share-foot__text">
+          <b>Приватная ссылка</b>
+          <span>активна для всех, у кого есть доступ</span>
+        </div>
+        <button type="button" class="btn btn--primary" id="btnCopyPrivate">Копировать ссылку</button>
+      </div>
+    </div>
+
+    <div class="share-pane" data-share-pane="publish" hidden>
+      <h3 class="share-title">Публичная ссылка на древо</h3>
+      <p class="dialog__hint">Ссылку можно отправить родным: открывается без входа, только просмотр.</p>
       <label class="field field--check">
         <input type="checkbox" id="privacyLiving">
         <span>Скрывать даты живых от зрителей</span>
       </label>
-      <button type="button" class="btn btn--block" id="btnShareTree">Создать ссылку на всё древо</button>
-    </div>
-
-    <div class="dialog__actions dialog__actions--split">
-      <button type="button" class="btn btn--danger" id="btnDeleteTree" hidden>Удалить древо</button>
-      <button type="button" class="btn" id="btnShareClose">Готово</button>
+      <button type="button" class="btn btn--primary btn--block" id="btnShareTree">Создать ссылку на всё древо</button>
+      <div class="invite-link" id="publicLink" hidden>
+        <input id="publicUrl" readonly aria-label="Публичная ссылка">
+        <button type="button" class="btn" id="btnCopyPublic">Копировать</button>
+      </div>
+      <div class="dialog__actions dialog__actions--split">
+        <button type="button" class="btn btn--danger" id="btnDeleteTree" hidden>Удалить древо</button>
+      </div>
     </div>
   </div>
 </div>

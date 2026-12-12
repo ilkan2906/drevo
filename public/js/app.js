@@ -56,7 +56,15 @@
     shareModal: $('#shareModal'),
     membersList: $('#membersList'),
     shareHint: $('#shareHint'),
-    inviteBox: $('#inviteBox'),
+    inviteEmail: $('#inviteEmail'),
+  btnInviteEmail: $('#btnInviteEmail'),
+  btnCopyPrivate: $('#btnCopyPrivate'),
+  btnMailInvite: $('#btnMailInvite'),
+  btnCopyPublic: $('#btnCopyPublic'),
+  publicLink: $('#publicLink'),
+  publicUrl: $('#publicUrl'),
+  shareTabs: $('#shareTabs'),
+  shareNote: $('#shareNote'),
     inviteRole: $('#inviteRole'),
     inviteLink: $('#inviteLink'),
     inviteUrl: $('#inviteUrl'),
@@ -100,6 +108,9 @@
   depthRange: $('#depthRange'),
   btnTreeView: $('#btnTreeView'),
   btnViewApply: $('#btnViewApply'),
+  btnViewRemember: $('#btnViewRemember'),
+  viewDepthBadge: $('#viewDepthBadge'),
+  viewCountLabel: $('#viewCountLabel'),
   editorParents: $('#editorParents'),
   editorFamily: $('#editorFamily'),
   editorInitials: $('#editorInitials'),
@@ -135,6 +146,7 @@
     eventError: $('#eventError'),
     privacyLiving: $('#privacyLiving'),
     btnShareTree: $('#btnShareTree'),
+  btnCopyInvite: $('#btnCopyInvite'),
     settingsModal: $('#settingsModal'),
     cardMenu: $('#cardMenu'),
     tip: $('#tip'),
@@ -606,8 +618,6 @@
   function visiblePersons() {
     const filter = state.treeFilter;
     let persons = state.family.persons;
-    if (filter.status === 'alive') persons = persons.filter((p) => I.isAlive(p));
-    else if (filter.status === 'dead') persons = persons.filter((p) => !I.isAlive(p));
     if (filter.surname) {
       // «Смирнов» и «Смирнова» — одна фамилия
       const target = normalizeSurname(filter.surname);
@@ -631,7 +641,6 @@
   function treeFilterActive() {
     const filter = state.treeFilter;
     return (
-      filter.status !== 'all' ||
       !!filter.surname ||
       !!filter.branchId ||
       (filter.mode && filter.mode !== 'all') ||
@@ -679,10 +688,6 @@
         })
         .join('');
 
-    for (const chip of els.treeFilters.querySelectorAll('[data-tree-filter]')) {
-      chip.classList.toggle('is-active', chip.dataset.treeFilter === state.treeFilter.status);
-    }
-
     const branchPerson = state.treeFilter.branchId ? personById(state.treeFilter.branchId) : null;
     els.treeBranch.hidden = !state.selectedId && !branchPerson;
     els.treeBranch.classList.toggle('is-active', !!branchPerson);
@@ -699,15 +704,16 @@
       (person) => Number(person.offsetX) || Number(person.offsetY)
     );
     if (els.btnTreeView) {
-      const parts = [];
       const modeId = state.treeFilter.mode || 'all';
-      if (modeId !== 'all') {
-        const found = VIEW_MODES.find((mode) => mode.id === modeId);
-        if (found) parts.push(found.title);
+      const found = VIEW_MODES.find((mode) => mode.id === modeId);
+      const depth = state.treeFilter.depth || 7;
+      els.btnTreeView.classList.toggle('is-active', modeId !== 'all' || depth < 7);
+      if (els.viewDepthBadge) els.viewDepthBadge.textContent = depth < 7 ? String(depth) : '7+';
+      if (els.viewCountLabel) {
+        els.viewCountLabel.textContent =
+          (found && modeId !== 'all' ? found.title + ' · ' : '') +
+          visiblePersons().length + ' ' + plural(visiblePersons().length, 'персона', 'персоны', 'персон');
       }
-      if (state.treeFilter.depth && state.treeFilter.depth < 7) parts.push('поколений: ' + state.treeFilter.depth);
-      els.btnTreeView.classList.toggle('is-active', parts.length > 0);
-      els.btnTreeView.textContent = parts.length ? '▾ ' + parts.join(' · ') : '▾ Вид древа';
     }
     els.treeCount.textContent = active
       ? 'показано ' + visiblePersons().length + ' из ' + persons.length
@@ -2960,7 +2966,8 @@
       return (
         '<button type="button" class="view-pop__mode' + (mode.id === active ? ' is-active' : '') +
         '" data-view-mode="' + mode.id + '">' +
-        '<span>' + mode.title + (mode.sub ? '<span class="view-pop__mode-sub">' + mode.sub + '</span>' : '') + '</span>' +
+        '<span><span class="view-pop__mode-title">' + mode.title + '</span>' +
+        (mode.sub ? '<span class="view-pop__mode-sub">' + mode.sub + '</span>' : '') + '</span>' +
         '<span class="view-pop__mode-count">' + count + '</span>' +
         '</button>'
       );
@@ -3708,10 +3715,15 @@
       return;
     }
     els.shareModal.hidden = false;
-    els.inviteBox.hidden = state.role !== 'owner';
+    setShareTab('share');
     els.inviteLink.hidden = true;
     els.inviteUrl.value = '';
+    els.privateUrl = new URL('.', location.href).href;
     document.getElementById('btnDeleteTree').hidden = state.role !== 'owner';
+    const canInvite = state.role === 'owner';
+    els.inviteEmail.disabled = !canInvite;
+    els.btnInviteEmail.disabled = !canInvite;
+    els.inviteEmail.placeholder = canInvite ? 'Пригласите по email' : 'Приглашать может только владелец';
     els.shareHint.textContent =
       state.role === 'owner'
         ? 'Владелец приглашает людей и выдаёт права: редактор добавляет и меняет людей, зритель только смотрит.'
@@ -3754,22 +3766,54 @@
     }
   }
 
-  async function createInvite() {
-    if (state.role !== 'owner' || state.mode !== 'remote') return;
-    const button = document.getElementById('btnCreateInvite');
-    button.disabled = true;
+
+  function setShareTab(tab) {
+    for (const button of els.shareTabs.querySelectorAll('[data-share-tab]')) {
+      button.classList.toggle('is-active', button.dataset.shareTab === tab);
+    }
+    for (const pane of els.shareModal.querySelectorAll('[data-share-pane]')) {
+      pane.hidden = pane.dataset.sharePane !== tab;
+    }
+  }
+
+  function inviteMailLink(email, url, role) {
+    const title = (state.family && state.family.title) || 'семейное древо';
+    const subject = 'Приглашение в древо «' + title + '»';
+    const roleText = role === 'editor' ? 'с правом редактирования' : 'с правом просмотра';
+    const body =
+      'Здравствуйте!\n\n' +
+      'Вас приглашают в семейное древо «' + title + '» ' + roleText + '.\n' +
+      'Откройте ссылку, зарегистрируйтесь — и древо появится в вашем списке:\n\n' +
+      url + '\n\n' +
+      'Ссылка действует 7 дней.';
+    return 'mailto:' + encodeURIComponent(email || '') +
+      '?subject=' + encodeURIComponent(subject) +
+      '&body=' + encodeURIComponent(body);
+  }
+
+  async function inviteByEmail() {
+    if (state.role !== 'owner' || state.mode !== 'remote') {
+      toast('Приглашать может владелец древа в облачном режиме');
+      return;
+    }
+    const email = String(els.inviteEmail.value || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      toast('Укажите почту вида name@mail.ru');
+      els.inviteEmail.focus();
+      return;
+    }
+    els.btnInviteEmail.disabled = true;
     try {
       const result = await Api.createInvite(state.treeId, els.inviteRole.value);
       els.inviteUrl.value = result.url;
       els.inviteLink.hidden = false;
-      els.inviteUrl.focus();
-      els.inviteUrl.select();
       const copied = await copyText(result.url);
-      toast(copied ? 'Ссылка создана и скопирована' : 'Ссылка создана — скопируйте её вручную');
+      window.location.href = inviteMailLink(email, result.url, els.inviteRole.value);
+      toast(copied ? 'Ссылка скопирована, письмо открыто в почтовой программе' : 'Письмо открыто в почтовой программе');
     } catch (error) {
       toast(error.message);
     } finally {
-      button.disabled = false;
+      els.btnInviteEmail.disabled = false;
     }
   }
 
@@ -4028,11 +4072,31 @@
     els.shareModal.addEventListener('click', (event) => {
       if (event.target === els.shareModal) closeShare();
     });
-    $('#btnCreateInvite').addEventListener('click', createInvite);
-    $('#btnCopyInvite').addEventListener('click', async () => {
-      if (!els.inviteUrl.value) return;
+    els.shareTabs.addEventListener('click', (event) => {
+      const tab = event.target.closest('[data-share-tab]');
+      if (tab) setShareTab(tab.dataset.shareTab);
+    });
+    els.btnInviteEmail.addEventListener('click', inviteByEmail);
+    els.inviteEmail.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') inviteByEmail();
+    });
+    els.btnCopyPrivate.addEventListener('click', async () => {
+      const copied = await copyText(els.privateUrl || new URL('.', location.href).href);
+      toast(copied ? 'Ссылка на сайт скопирована' : 'Не удалось скопировать');
+    });
+    els.btnCopyInvite.addEventListener('click', async () => {
       const copied = await copyText(els.inviteUrl.value);
-      toast(copied ? 'Ссылка скопирована' : 'Не удалось скопировать — выделите вручную');
+      toast(copied ? 'Ссылка скопирована' : 'Не удалось скопировать');
+    });
+    els.btnMailInvite.addEventListener('click', () => {
+      window.location.href = inviteMailLink(els.inviteEmail.value.trim(), els.inviteUrl.value, els.inviteRole.value);
+    });
+    els.btnCopyPublic.addEventListener('click', async () => {
+      const copied = await copyText(els.publicUrl.value);
+      toast(copied ? 'Публичная ссылка скопирована' : 'Не удалось скопировать');
+    });
+    $('#btnShareNoteHide').addEventListener('click', () => {
+      els.shareNote.hidden = true;
     });
     $('#btnDeleteTree').addEventListener('click', deleteCurrentTree);
 
@@ -4053,9 +4117,10 @@
       if (state.mode !== 'remote') return;
       try {
         const result = await Api.shareTree(state.treeId, 30);
+        els.publicUrl.value = result.url;
+        els.publicLink.hidden = false;
         const copied = await copyText(result.url);
-        if (!copied) window.prompt('Ссылка на всё древо (30 дней):', result.url);
-        toast(copied ? 'Ссылка на древо скопирована' : 'Ссылка на древо создана');
+        toast(copied ? 'Публичная ссылка создана и скопирована' : 'Публичная ссылка создана');
       } catch (error) {
         toast(error.message);
       }
@@ -4229,12 +4294,6 @@
 
     /* фильтры дерева */
     els.treeFilters.addEventListener('click', (event) => {
-      const statusChip = event.target.closest('[data-tree-filter]');
-      if (statusChip) {
-        state.treeFilter.status = statusChip.dataset.treeFilter;
-        render({ fit: true });
-        return;
-      }
       if (event.target.closest('#treeRootChip')) {
         state.rootId = null;
         render({ fit: true });
@@ -4415,6 +4474,17 @@
       }
     });
     els.btnViewApply.addEventListener('click', applyViewFilter);
+    els.btnViewRemember.addEventListener('click', () => {
+      const filter = { mode: state.viewModeDraft || state.treeFilter.mode || 'all', depth: Number(els.depthRange.value) || 7 };
+      try {
+        localStorage.setItem('drevo.viewfilter', JSON.stringify(filter));
+      } catch (e) {
+        /* ignore */
+      }
+      els.btnViewRemember.classList.add('is-saved');
+      els.btnViewRemember.textContent = 'Режим запомнен';
+      toast('Вид древа будет открываться в этом режиме');
+    });
 
     /* большое окно персоны: вкладки, боковые карточки, прогресс */
     els.modal.addEventListener('click', (event) => {
