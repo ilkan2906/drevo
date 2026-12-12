@@ -213,5 +213,33 @@ check('дата из будущего замечена', future.issues.some((i) 
 const longLife = I.checkTree([{ id: 'l', first: 'Долгий', birth: '1800', death: '1950' }]);
 check('слишком большой возраст замечен', longLife.issues.some((i) => i.type === 'long-life'));
 
+
+/* ── фильтр древа: кровные и поколения ───────────────────────── */
+const viewFamily = [
+  { id: 'a', first: 'Дед', parents: [], spouses: [] },
+  { id: 'b', first: 'Отец', parents: ['a'], spouses: ['c'] },
+  { id: 'c', first: 'Мать', parents: [], spouses: ['b'] },
+  { id: 'd', first: 'Я', parents: ['b', 'c'], spouses: ['e'] },
+  { id: 'e', first: 'Жена', parents: [], spouses: ['d'] },
+  { id: 'f', first: 'Сын', parents: ['d', 'e'], spouses: [] },
+  { id: 's', first: 'Брат', parents: ['b', 'c'], spouses: [] },
+  { id: 'x', first: 'Чужой', parents: [], spouses: [] }
+];
+const viewAll = I.treeFilterIds(viewFamily, { mode: 'all', depth: 7 });
+const viewBlood = I.treeFilterIds(viewFamily, { mode: 'blood', depth: 7 });
+const viewPartners = I.treeFilterIds(viewFamily, { mode: 'blood-partners', depth: 7 });
+const viewDirect = I.treeFilterIds(viewFamily, { mode: 'direct', depth: 7, mainId: 'd' });
+const viewDepth = I.treeFilterIds(viewFamily, { mode: 'all', depth: 1, mainId: 'd' });
+
+check('все персоны попадают в режим «все»', viewAll.ids.size === 8, viewAll.ids.size);
+check('чужой человек без связей не кровный', !viewBlood.ids.has('x'), Array.from(viewBlood.ids).join(','));
+check('кровные считаются по родителям и детям', ['a', 'b', 'c', 'd', 'e', 'f', 's'].every((id) => viewBlood.ids.has(id)), Array.from(viewBlood.ids).join(','));
+check('режим «с партнёрами» не меньше кровных', viewPartners.ids.size >= viewBlood.ids.size);
+check('прямые предки и потомки без брата', viewDirect.ids.has('a') && viewDirect.ids.has('f') && !viewDirect.ids.has('s'), Array.from(viewDirect.ids).join(','));
+check('главная персона входит в прямых', viewDirect.ids.has('d'));
+check('поколения ограничивают выборку', viewDepth.ids.size < viewAll.ids.size && viewDepth.ids.has('d') && !viewDepth.ids.has('a'), Array.from(viewDepth.ids).join(','));
+check('без главной персоны «прямые» показывают всех', I.treeFilterIds(viewFamily, { mode: 'direct', depth: 7 }).ids.size === 8);
+
+console.log('');
 console.log('\nПроверок пройдено: ' + passed + (failed ? ', провалено: ' + failed : ''));
 process.exit(failed ? 1 : 0);

@@ -89,6 +89,25 @@
     treeSurname: $('#treeSurname'),
     treeBranch: $('#treeBranch'),
   treeRootChip: $('#treeRootChip'),
+  kinModal: $('#kinModal'),
+  kinAvatar: $('#kinAvatar'),
+  kinName: $('#kinName'),
+  kinSearch: $('#kinSearch'),
+  kinQuery: $('#kinQuery'),
+  kinList: $('#kinList'),
+  viewPop: $('#viewPop'),
+  viewModes: $('#viewModes'),
+  depthRange: $('#depthRange'),
+  btnTreeView: $('#btnTreeView'),
+  btnViewApply: $('#btnViewApply'),
+  editorParents: $('#editorParents'),
+  editorFamily: $('#editorFamily'),
+  editorInitials: $('#editorInitials'),
+  editorAge: $('#editorAge'),
+  editorProgressValue: $('#editorProgressValue'),
+  editorProgressBar: $('#editorProgressBar'),
+  editorBioJump: $('#editorBioJump'),
+  btnCancelTop: $('#btnCancelTop'),
     treeReset: $('#treeReset'),
     treeResetPlacement: $('#treeResetPlacement'),
     treeCount: $('#treeCount'),
@@ -134,7 +153,7 @@
 
     section: 'tree',
     people: { query: '', filter: 'all', sort: 'name' },
-    treeFilter: { status: 'all', surname: '', branchId: null },
+    treeFilter: { status: 'all', surname: '', branchId: null, mode: 'all', depth: 7 },
     rootId: null,
     checkFilter: 'all',
     selfId: null,
@@ -588,12 +607,26 @@
       const ids = branchIds(filter.branchId);
       persons = persons.filter((p) => ids.has(p.id));
     }
+    if ((filter.mode && filter.mode !== 'all') || (filter.depth && filter.depth < 7)) {
+      const view = I.treeFilterIds(state.family.persons, {
+        mode: filter.mode || 'all',
+        depth: filter.depth || 7,
+        mainId: state.selfId
+      });
+      persons = persons.filter((p) => view.ids.has(p.id));
+    }
     return persons;
   }
 
   function treeFilterActive() {
     const filter = state.treeFilter;
-    return filter.status !== 'all' || !!filter.surname || !!filter.branchId;
+    return (
+      filter.status !== 'all' ||
+      !!filter.surname ||
+      !!filter.branchId ||
+      (filter.mode && filter.mode !== 'all') ||
+      !!filter.depth && filter.depth < 7
+    );
   }
 
   function updateTreeFilters() {
@@ -655,6 +688,17 @@
     els.treeResetPlacement.hidden = !persons.some(
       (person) => Number(person.offsetX) || Number(person.offsetY)
     );
+    if (els.btnTreeView) {
+      const parts = [];
+      const modeId = state.treeFilter.mode || 'all';
+      if (modeId !== 'all') {
+        const found = VIEW_MODES.find((mode) => mode.id === modeId);
+        if (found) parts.push(found.title);
+      }
+      if (state.treeFilter.depth && state.treeFilter.depth < 7) parts.push('поколений: ' + state.treeFilter.depth);
+      els.btnTreeView.classList.toggle('is-active', parts.length > 0);
+      els.btnTreeView.textContent = parts.length ? '▾ ' + parts.join(' · ') : '▾ Вид древа';
+    }
     els.treeCount.textContent = active
       ? 'показано ' + visiblePersons().length + ' из ' + persons.length
       : '';
@@ -971,6 +1015,7 @@
   const KIND_TITLES = {
     parent: 'Новый родитель',
     child: 'Новый ребёнок',
+    sibling: 'Новый брат или сестра',
     spouse: 'Новый супруг(а)'
   };
 
@@ -986,7 +1031,7 @@
     if (context.mode === 'edit') {
       const p = personById(context.personId);
       if (!p) return;
-      els.dialogTitle.textContent = 'Изменить: ' + nameOf(p);
+      els.dialogTitle.textContent = nameOf(p);
       els.linkHint.textContent = '';
       ['first', 'middle', 'last', 'maiden', 'birthPlace', 'residence', 'deathPlace', 'burialPlace', 'note', 'bio'].forEach((key) => {
         els.form.elements[key].value = p[key] || '';
@@ -1006,7 +1051,7 @@
     } else {
       const anchor = context.anchorId ? personById(context.anchorId) : null;
       els.dialogTitle.textContent = KIND_TITLES[context.kind] || 'Новый человек';
-      els.form.elements.sex.value = 'm';
+      els.form.elements.sex.value = context.sex === 'f' ? 'f' : 'm';
       els.form.elements.birthPrecision.value = 'exact';
       els.form.elements.deathPrecision.value = 'exact';
       els.form.elements.alive.checked = true;
@@ -1020,8 +1065,86 @@
     }
 
     els.modal.hidden = false;
+    syncDateFields();
+    setEditorTab('main');
+    renderEditorSide(context.mode === 'edit' ? personById(context.personId) : personById(context.anchorId));
+    updateEditorProgress();
     requestAnimationFrame(() => els.form.elements.first.focus());
   }
+
+  /* ── Большое окно персоны: вкладки, прогресс, боковые карточки ── */
+
+  function setEditorTab(tab) {
+    for (const button of els.modal.querySelectorAll('[data-editor-tab]')) {
+      button.classList.toggle('is-active', button.dataset.editorTab === tab);
+    }
+    for (const pane of els.modal.querySelectorAll('[data-editor-pane]')) {
+      pane.hidden = pane.dataset.editorPane !== tab;
+    }
+  }
+
+  const PROGRESS_FIELDS = ['first', 'last', 'middle', 'sex', 'birth', 'birthPlace', 'residence', 'note', 'bio'];
+
+  function updateEditorProgress() {
+    if (!els.form || !els.editorProgressValue) return;
+    const form = els.form;
+    let filled = 0;
+    for (const key of PROGRESS_FIELDS) {
+      const element = form.elements[key];
+      const value = element ? String(element.value || '').trim() : '';
+      if (value && !(key === 'sex' && value === 'u')) filled += 1;
+    }
+    if (!form.elements.alive.checked) {
+      if (String(form.elements.death.value || '').trim()) filled += 1;
+      if (String(form.elements.deathPlace.value || '').trim()) filled += 1;
+    }
+    const total = PROGRESS_FIELDS.length + 2;
+    const percent = Math.round((filled / total) * 100);
+    els.editorProgressValue.textContent = percent + '%';
+    if (els.editorProgressBar) els.editorProgressBar.style.width = percent + '%';
+  }
+
+  function renderEditorSide(person) {
+    if (!els.editorParents || !els.editorFamily) return;
+    const parents = person ? (person.parents || []).map(personById).filter(Boolean) : [];
+    const spouses = person ? spouseIdsOf(person).map(personById).filter(Boolean) : [];
+    const children = person ? childrenOf(person.id) : [];
+
+    const chip = (item) =>
+      '<button type="button" class="editor__chip' +
+      (item.sex === 'f' ? ' editor__chip--f' : '') +
+      '" data-editor-person="' + attr(item.id) + '" data-tip="Открыть карточку">' +
+      '<span class="editor__chip-avatar">' + attr(I.initials ? I.initials(item) : '') + '</span>' +
+      '<span>' + attr(nameOf(item)) + '</span>' +
+      '</button>';
+
+    els.editorParents.innerHTML =
+      parents.map(chip).join('') +
+      (person
+        ? '<button type="button" class="editor__chip editor__chip-add" data-editor-add="parent" data-editor-anchor="' +
+          attr(person.id) +
+          '">＋ Родитель</button>'
+        : '<p class="editor__empty">Будет доступно после сохранения</p>');
+
+    els.editorFamily.innerHTML =
+      spouses.map(chip).join('') +
+      children.map(chip).join('') +
+      (person
+        ? '<button type="button" class="editor__chip editor__chip-add" data-editor-add="spouse" data-editor-anchor="' +
+            attr(person.id) +
+            '">＋ Партнёр</button>' +
+          '<button type="button" class="editor__chip editor__chip-add" data-editor-add="child" data-editor-anchor="' +
+            attr(person.id) +
+            '">＋ Ребёнок</button>'
+        : '');
+
+    const photo = person ? initialsOf(person) : '👤';
+    if (els.editorInitials) els.editorInitials.textContent = photo;
+    const years = person ? I.ageNow(person) : null;
+    els.editorAge.hidden = !years;
+    els.editorAge.textContent = years ? years + ' ' + plural(years, 'год', 'года', 'лет') : '';
+  }
+
 
   function hintFor(kind, anchor) {
     const name = nameOf(anchor);
@@ -1029,6 +1152,12 @@
     if (kind === 'parent') return 'Будет добавлен(а) как родитель: ' + name + '.';
     if (kind === 'child') {
       return spouse ? 'Родители: ' + name + ' и ' + nameOf(spouse) + '.' : 'Родитель: ' + name + '.';
+    }
+    if (kind === 'sibling') {
+      const shared = (anchor.parents || []).length;
+      return shared
+        ? 'Будет добавлен(а) как брат или сестра: ' + name + '.'
+        : 'Брат или сестра: ' + name + ' — сначала добавьте общего родителя.';
     }
     if (kind === 'spouse') return 'Супруг(а): ' + name + '.';
     return '';
@@ -1170,6 +1299,9 @@
     } else if (kind === 'spouse') {
       person.spouses = unique((person.spouses || []).concat([anchor.id]));
       anchor.spouses = unique((anchor.spouses || []).concat([person.id]));
+    } else if (kind === 'sibling') {
+      const shared = (anchor.parents || []).filter(Boolean);
+      person.parents = unique((person.parents || []).concat(shared));
     }
   }
 
@@ -2517,6 +2649,225 @@
     if (state.section !== 'tree') renderSection();
   }
 
+
+  /* ── Пикер родственника (кнопка ＋ на карточке) ───────────────── */
+
+  const KIN_RELATIONS = {
+    father: { kind: 'parent', sex: 'm', label: 'отец' },
+    mother: { kind: 'parent', sex: 'f', label: 'мать' },
+    brother: { kind: 'sibling', sex: 'm', label: 'брат' },
+    sister: { kind: 'sibling', sex: 'f', label: 'сестра' },
+    'partner-m': { kind: 'spouse', sex: 'm', label: 'партнёр' },
+    'partner-f': { kind: 'spouse', sex: 'f', label: 'партнёр' },
+    son: { kind: 'child', sex: 'm', label: 'сын' },
+    daughter: { kind: 'child', sex: 'f', label: 'дочь' },
+    none: { kind: null, sex: '', label: 'человек без связей' }
+  };
+
+  function openKin(anchorId) {
+    const anchor = personById(anchorId);
+    if (!anchor) return;
+    if (!canEdit()) {
+      toast('Режим «Только просмотр»: добавление недоступно');
+      return;
+    }
+    state.kinAnchorId = anchorId;
+    state.kinTab = 'new';
+    els.kinName.textContent = nameOf(anchor);
+    els.kinAvatar.textContent = initialsOf(anchor);
+    els.kinAvatar.classList.toggle('kin__avatar--f', anchor.sex === 'f');
+    els.kinSearch.hidden = true;
+    els.kinList.innerHTML = '';
+    els.kinQuery.value = '';
+    setKinTab('new');
+    els.kinModal.hidden = false;
+  }
+
+  function closeKin() {
+    els.kinModal.hidden = true;
+    state.kinAnchorId = null;
+  }
+
+  function setKinTab(tab) {
+    state.kinTab = tab;
+    for (const button of els.kinModal.querySelectorAll('[data-kin-tab]')) {
+      button.classList.toggle('is-active', button.dataset.kinTab === tab);
+    }
+    els.kinSearch.hidden = tab !== 'existing';
+    if (tab === 'new') {
+      state.kinRelation = null;
+      els.kinQuery.placeholder = 'Поиск по имени, фамилии…';
+      for (const button of els.kinModal.querySelectorAll('[data-kin-rel]')) {
+        button.classList.remove('kin__btn--chosen');
+      }
+    }
+    if (tab === 'existing') renderKinList('');
+  }
+
+  function renderKinList(query) {
+    const anchorId = state.kinAnchorId;
+    const anchor = personById(anchorId);
+    if (!anchor) return;
+    const needle = String(query || '').trim().toLowerCase();
+    const exclude = new Set([
+      anchor.id,
+      ...(anchor.parents || []),
+      ...spouseIdsOf(anchor),
+      ...childrenOf(anchor.id)
+    ]);
+    const list = state.family.persons
+      .filter((person) => !exclude.has(person.id))
+      .filter((person) => {
+        if (!needle) return true;
+        return [person.first, person.last, person.maiden, person.middle]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(needle);
+      })
+      .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'ru'))
+      .slice(0, 40);
+
+    els.kinList.innerHTML = list.length
+      ? list
+          .map(
+            (person) =>
+              '<button type="button" class="kin__item" data-kin-pick="' + attr(person.id) + '">' +
+              attr(initialsOf(person)) + ' — ' + attr(nameOf(person)) +
+              (person.birth ? ' <span>' + attr(String(person.birth)) + '</span>' : '') +
+              '</button>'
+          )
+          .join('')
+      : '<p class="view__hint">Не нашлось подходящих людей</p>';
+  }
+
+  /** Связывает уже существующего человека родством с опорной персоной. */
+  function linkExistingRelative(anchorId, relationKey, personId) {
+    const anchor = personById(anchorId);
+    const person = personById(personId);
+    const relation = KIN_RELATIONS[relationKey];
+    if (!anchor || !person || !relation) return;
+    pushHistory();
+
+    if (relation.kind === 'parent') {
+      anchor.parents = unique((anchor.parents || []).concat([person.id]));
+      const other = (anchor.parents || []).map(personById).filter(Boolean).find((item) => item.id !== person.id);
+      if (other) {
+        person.spouses = unique((person.spouses || []).concat([other.id]));
+        other.spouses = unique((other.spouses || []).concat([person.id]));
+      }
+    } else if (relation.kind === 'child') {
+      person.parents = unique((person.parents || []).concat(parentsForChild(anchor)));
+    } else if (relation.kind === 'spouse') {
+      person.spouses = unique((person.spouses || []).concat([anchor.id]));
+      anchor.spouses = unique((anchor.spouses || []).concat([person.id]));
+    } else if (relation.kind === 'sibling') {
+      const shared = (anchor.parents || []).filter(Boolean);
+      if (!shared.length) {
+        toast('Сначала добавьте родителя — без него брат или сестра не свяжутся');
+      }
+      person.parents = unique((person.parents || []).concat(shared));
+    }
+
+    save();
+    render();
+    closeKin();
+    select(person.id);
+    toast(nameOf(person) + ' связан(а) с ' + nameOf(anchor));
+  }
+
+  function parentsForChild(anchor) {
+    const list = [anchor.id];
+    const spouse = spouseIdsOf(anchor).map(personById).filter(Boolean)[0];
+    if (spouse) list.push(spouse.id);
+    return list;
+  }
+
+  function handleKinRelation(relationKey) {
+    const anchorId = state.kinAnchorId;
+    const anchor = personById(anchorId);
+    if (!anchor) return;
+    const relation = KIN_RELATIONS[relationKey];
+    if (!relation) return;
+
+    if (state.kinTab === 'existing') {
+      state.kinRelation = relationKey;
+      for (const button of els.kinModal.querySelectorAll('[data-kin-rel]')) {
+        button.classList.toggle('kin__btn--chosen', button.dataset.kinRel === relationKey);
+      }
+      els.kinQuery.placeholder = 'Кого добавить как ' + relation.label + '?';
+      els.kinSearch.hidden = false;
+      renderKinList(els.kinQuery.value);
+      els.kinQuery.focus();
+      return;
+    }
+
+    closeKin();
+    if (relationKey === 'none') {
+      openForm({ mode: 'create' });
+      return;
+    }
+    openForm({ mode: 'create', kind: relation.kind, anchorId: anchor.id, sex: relation.sex });
+  }
+
+  /* ── «Вид древа»: поколения и кровные связи ───────────────────── */
+
+  const VIEW_MODES = [
+    { id: 'all', title: 'Все персоны', sub: '' },
+    { id: 'blood-partners', title: 'Только кровные', sub: 'со своими партнёрами' },
+    { id: 'blood', title: 'Только кровные', sub: 'без партнёров' },
+    { id: 'direct', title: 'Прямые предки и потомки', sub: 'со своими партнёрами' }
+  ];
+
+  function treeFilterCounts() {
+    const base = { mode: 'all', depth: 7, mainId: state.selfId };
+    const all = I.treeFilterIds(state.family.persons, base).counts;
+    return all;
+  }
+
+  function openViewPop(anchor) {
+    const active = state.treeFilter.mode || 'all';
+    const counts = treeFilterCounts();
+    els.depthRange.value = String(Math.min(7, state.treeFilter.depth || 7));
+    els.viewModes.innerHTML = VIEW_MODES.map((mode) => {
+      const count = counts[mode.id] !== undefined ? counts[mode.id] : counts.all;
+      return (
+        '<button type="button" class="view-pop__mode' + (mode.id === active ? ' is-active' : '') +
+        '" data-view-mode="' + mode.id + '">' +
+        '<span>' + mode.title + (mode.sub ? '<span class="view-pop__mode-sub">' + mode.sub + '</span>' : '') + '</span>' +
+        '<span class="view-pop__mode-count">' + count + '</span>' +
+        '</button>'
+      );
+    }).join('');
+
+    els.viewPop.hidden = false;
+    const box = anchor ? anchor.getBoundingClientRect() : null;
+    const rect = els.viewPop.getBoundingClientRect();
+    let left = box ? box.left : 20;
+    let top = box ? box.bottom + 8 : 80;
+    left = Math.max(8, Math.min(left, window.innerWidth - rect.width - 8));
+    top = Math.max(8, Math.min(top, window.innerHeight - rect.height - 8));
+    els.viewPop.style.left = Math.round(left) + 'px';
+    els.viewPop.style.top = Math.round(top) + 'px';
+  }
+
+  function applyViewFilter() {
+    state.treeFilter.mode = state.viewModeDraft || state.treeFilter.mode || 'all';
+    state.treeFilter.depth = Number(els.depthRange.value) || 7;
+    els.viewPop.hidden = true;
+    render({ fit: true });
+    updateTreeFilters();
+    if (state.treeFilter.mode === 'direct' && !state.selfId) {
+      toast('Чтобы увидеть прямых предков и потомков, отметьте себя: «Это я»');
+      return;
+    }
+    toast(
+      state.treeFilter.mode === 'all' && state.treeFilter.depth === 7
+        ? 'Показаны все персоны'
+        : 'Показано ' + visiblePersons().length + ' из ' + state.family.persons.length
+    );
+  }
+
   /* ── Меню карточки (три точки) ───────────────────────────────── */
 
   function openCardMenu(personId, anchor) {
@@ -3355,7 +3706,7 @@
         }
         if (act === 'relatives') {
           select(card.dataset.id);
-          openCardMenu(card.dataset.id, actionBtn);
+          openKin(card.dataset.id);
           return;
         }
 
@@ -3788,7 +4139,7 @@
         return;
       }
       if (event.target.closest('#treeReset')) {
-        state.treeFilter = { status: 'all', surname: '', branchId: null };
+        state.treeFilter = { status: 'all', surname: '', branchId: null, mode: 'all', depth: 7 };
         state.rootId = null;
         render({ fit: true });
       }
@@ -3873,6 +4224,94 @@
     });
 
     els.form.elements.alive.addEventListener('change', syncAliveFields);
+
+    /* пикер родственника */
+    els.kinModal.addEventListener('click', (event) => {
+      if (event.target.closest('[data-kin-close]')) {
+        closeKin();
+        return;
+      }
+      const tab = event.target.closest('[data-kin-tab]');
+      if (tab) {
+        setKinTab(tab.dataset.kinTab);
+        return;
+      }
+      const pick = event.target.closest('[data-kin-pick]');
+      if (pick && state.kinRelation) {
+        linkExistingRelative(state.kinAnchorId, state.kinRelation, pick.dataset.kinPick);
+        return;
+      }
+      const relation = event.target.closest('[data-kin-rel]');
+      if (relation) handleKinRelation(relation.dataset.kinRel);
+    });
+    els.kinQuery.addEventListener('input', () => renderKinList(els.kinQuery.value));
+
+    /* «Вид древа» */
+    els.btnTreeView.addEventListener('click', (event) => {
+      if (!els.viewPop.hidden) {
+        els.viewPop.hidden = true;
+        return;
+      }
+      state.viewModeDraft = state.treeFilter.mode || 'all';
+      openViewPop(event.currentTarget);
+    });
+    els.viewModes.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-view-mode]');
+      if (!button) return;
+      state.viewModeDraft = button.dataset.viewMode;
+      for (const mode of els.viewModes.querySelectorAll('[data-view-mode]')) {
+        mode.classList.toggle('is-active', mode === button);
+      }
+    });
+    els.depthRange.addEventListener('input', () => {
+      const label = els.viewPop.querySelector('.view-pop__sub');
+      if (label) {
+        label.textContent =
+          els.depthRange.value === '7'
+            ? 'от главной персоны — без ограничений'
+            : 'от главной персоны: ' + els.depthRange.value + ' поколений';
+      }
+    });
+    els.btnViewApply.addEventListener('click', applyViewFilter);
+
+    /* большое окно персоны: вкладки, боковые карточки, прогресс */
+    els.modal.addEventListener('click', (event) => {
+      const tab = event.target.closest('[data-editor-tab]');
+      if (tab) {
+        setEditorTab(tab.dataset.editorTab);
+        return;
+      }
+      const personChip = event.target.closest('[data-editor-person]');
+      if (personChip) {
+        closeForm();
+        select(personChip.dataset.editorPerson);
+        openForm({ mode: 'edit', personId: personChip.dataset.editorPerson });
+        return;
+      }
+      const addChip = event.target.closest('[data-editor-add]');
+      if (addChip) {
+        const anchorId = addChip.dataset.editorAnchor;
+        const kind = addChip.dataset.editorAdd;
+        closeForm();
+        openForm({ mode: 'create', kind: kind, anchorId: anchorId });
+        return;
+      }
+      if (event.target.closest('#btnCancelTop')) {
+        closeForm();
+      }
+    });
+    els.modal.addEventListener('input', updateEditorProgress);
+    els.modal.addEventListener('change', updateEditorProgress);
+
+    if (els.editorBioJump) {
+      els.editorBioJump.addEventListener('click', () => {
+        setEditorTab('person');
+        els.form.elements.bio.focus();
+        els.form.elements.bio.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
+    }
+
+
     els.form.elements.birthPrecision.addEventListener('change', syncDateFields);
     els.form.elements.deathPrecision.addEventListener('change', syncDateFields);
 

@@ -847,6 +847,145 @@
     return list.filter((person) => person.id !== dropId);
   }
 
+
+  /* ── Фильтр древа: кровные связи и число поколений ──────────── */
+
+  const parentIdsOf = (person) =>
+    (person.parents || [])
+      .map((link) => (typeof link === 'string' ? link : link && link.id))
+      .filter(Boolean);
+
+  const spouseIdsOf = (person) =>
+    (person.spouses || [])
+      .map((link) => (typeof link === 'string' ? link : link && link.id))
+      .filter(Boolean);
+
+  /**
+   * Наборы людей для «Вида древа».
+   * mode: all | blood | blood-partners | direct; depth: 1..7 (7 — без ограничений).
+   * Возвращает { ids:Set, list:[], counts:{...} }.
+   */
+  function treeFilterIds(persons, options) {
+    const opts = options || {};
+    const list = (persons || []).filter((person) => person && person.id);
+    const byId = indexPersons(list);
+    const mainId = opts.mainId && byId.has(opts.mainId) ? opts.mainId : null;
+    const rawDepth = Number(opts.depth);
+    const depth = rawDepth >= 1 && rawDepth < 7 ? rawDepth : 7;
+
+    const childrenMap = new Map();
+    for (const person of list) {
+      for (const parentId of parentIdsOf(person)) {
+        if (!byId.has(parentId)) continue;
+        const bucket = childrenMap.get(parentId) || [];
+        bucket.push(person.id);
+        childrenMap.set(parentId, bucket);
+      }
+    }
+    const childrenOf = (id) => childrenMap.get(id) || [];
+
+    // кровные: компоненты связности по связям родитель-ребёнок
+    const blood = new Set();
+    const visited = new Set();
+    for (const person of list) {
+      if (visited.has(person.id)) continue;
+      const queue = [person.id];
+      const component = [];
+      visited.add(person.id);
+      while (queue.length) {
+        const id = queue.shift();
+        component.push(id);
+        const current = byId.get(id);
+        const around = parentIdsOf(current || {}).concat(childrenOf(id));
+        for (const next of around) {
+          if (!byId.has(next) || visited.has(next)) continue;
+          visited.add(next);
+          queue.push(next);
+        }
+      }
+      const hasEdge = component.some(
+        (id) => parentIdsOf(byId.get(id)).length > 0 || childrenOf(id).length > 0
+      );
+      if (hasEdge) for (const id of component) blood.add(id);
+    }
+
+    // кровные + их партнёры
+    const bloodPartners = new Set(blood);
+    for (const id of Array.from(blood)) {
+      for (const spouseId of spouseIdsOf(byId.get(id) || {})) {
+        if (byId.has(spouseId)) bloodPartners.add(spouseId);
+      }
+    }
+
+    // прямые предки и потомки главной персоны
+    const direct = new Set();
+    if (mainId) {
+      const up = [mainId];
+      while (up.length) {
+        const id = up.pop();
+        for (const parentId of parentIdsOf(byId.get(id) || {})) {
+          if (!byId.has(parentId) || direct.has(parentId)) continue;
+          direct.add(parentId);
+          up.push(parentId);
+        }
+      }
+      const down = [mainId];
+      const downSeen = new Set([mainId]);
+      while (down.length) {
+        const id = down.pop();
+        for (const childId of childrenOf(id)) {
+          if (downSeen.has(childId)) continue;
+          downSeen.add(childId);
+          direct.add(childId);
+          down.push(childId);
+        }
+      }
+      direct.add(mainId);
+    }
+
+    // ограничение «количество поколений» — шаги по любым родственным связям
+    let allowed = null;
+    if (mainId && depth < 7) {
+      allowed = new Set([mainId]);
+      let frontier = [mainId];
+      for (let step = 0; step < depth; step += 1) {
+        const next = [];
+        for (const id of frontier) {
+          const person = byId.get(id) || {};
+          const around = parentIdsOf(person).concat(childrenOf(id), spouseIdsOf(person));
+          for (const otherId of around) {
+            if (!byId.has(otherId) || allowed.has(otherId)) continue;
+            allowed.add(otherId);
+            next.push(otherId);
+          }
+        }
+        frontier = next;
+      }
+    }
+
+    // «прямые предки и потомки» без главной персоны не посчитать — показываем всех
+    const mode = opts.mode === 'direct' && !mainId ? 'all' : opts.mode;
+    const base =
+      mode === 'blood' ? blood : mode === 'blood-partners' ? bloodPartners : mode === 'direct' ? direct : null;
+
+    const list2 = list.filter((person) => {
+      if (base && !base.has(person.id)) return false;
+      if (allowed && !allowed.has(person.id)) return false;
+      return true;
+    });
+
+    return {
+      ids: new Set(list2.map((person) => person.id)),
+      list: list2,
+      counts: {
+        all: list.length,
+        blood: blood.size,
+        bloodPartners: bloodPartners.size,
+        direct: direct.size
+      }
+    };
+  }
+
   global.DrevoInsights = {
     MONTHS: MONTHS,
     parseDate: parseDate,
@@ -869,6 +1008,7 @@
     kinshipTerms: kinshipTerms,
     kinshipLabel: kinshipLabel,
     mergePersons: mergePersons,
-    treeToSvg: treeToSvg
+    treeToSvg: treeToSvg,
+    treeFilterIds: treeFilterIds
   };
 })(typeof window !== 'undefined' ? window : globalThis);

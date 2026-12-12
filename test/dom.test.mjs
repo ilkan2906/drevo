@@ -122,5 +122,18 @@ check('API читает примечание', api.includes('row.note'));
 check('карточка показывает примечание', app.includes("fact('Примечание'"));
 check('миграция 0007 добавляет note', /add column if not exists note/.test(read('supabase/migrations/0007_note.sql')));
 
+
+/* пикер родственников, большое окно, вид древа */
+check('пикер родственников есть в разметке', html.includes('id="kinModal"') && html.includes('data-kin-rel="father"'));
+check('в пикере две вкладки', html.includes('data-kin-tab="new"') && html.includes('data-kin-tab="existing"'));
+check('в пикере есть неродственники', html.includes('data-kin-rel="none"'));
+check('код умеет связывать существующего человека', /function linkExistingRelative/.test(app));
+check('окно персоны: вкладки и прогресс', /data-editor-tab="main"/.test(html) && html.includes('id="editorProgressBar"'));
+check('окно персоны: боковые карточки', html.includes('id="editorParents"') && html.includes('id="editorFamily"'));
+check('вид древа: ползунок поколений', html.includes('id="depthRange"') && html.includes('id="viewModes"'));
+check('фильтр древа есть в insights', /function treeFilterIds/.test(read('public/js/insights.js')));
+check('visiblePersons применяет режим вида', /treeFilterIds\(state\.family\.persons/.test(app));
+check('плюс на карточке открывает пикер', /act === 'relatives'[\s\S]{0,120}openKin/.test(app));
+
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
 process.exit(failed ? 1 : 0);

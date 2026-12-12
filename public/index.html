@@ -87,6 +87,7 @@
     </div>
 
     <div class="tree-filters" id="treeFilters" hidden>
+      <button type="button" class="chip chip--view" id="btnTreeView" data-tip="Сколько поколений и кто кровный">▾ Вид древа</button>
       <button type="button" class="chip is-active" data-tree-filter="all">Все</button>
       <button type="button" class="chip" data-tree-filter="alive">Живые</button>
       <button type="button" class="chip" data-tree-filter="dead">Умершие</button>
@@ -138,102 +139,211 @@
 </main>
 
 <!-- Карточка человека: создать / изменить -->
-<div class="modal" id="modal" hidden>
-  <form class="dialog" id="personForm" novalidate>
-    <h2 class="dialog__title" id="dialogTitle">Новый человек</h2>
-    <p class="dialog__hint" id="linkHint"></p>
+<!-- Пикер родственника: кнопка ＋ на карточке -->
+<div class="kin" id="kinModal" hidden>
+  <div class="kin__backdrop" data-kin-close></div>
+  <div class="kin__panel" role="dialog" aria-label="Добавить родственника">
+    <div class="kin__head">
+      <div class="kin__tabs">
+        <button type="button" class="kin__tab is-active" data-kin-tab="new">Новая персона</button>
+        <button type="button" class="kin__tab" data-kin-tab="existing">Из базы персон</button>
+      </div>
+      <button type="button" class="icon-btn kin__close" data-kin-close aria-label="Закрыть">×</button>
+    </div>
+    <div class="kin__stage">
+      <button type="button" class="kin__btn kin__btn--m kin__btn--father" data-kin-rel="father" data-tip="Добавить отца">Отец</button>
+      <button type="button" class="kin__btn kin__btn--f kin__btn--mother" data-kin-rel="mother" data-tip="Добавить мать">Мать</button>
+      <button type="button" class="kin__btn kin__btn--m kin__btn--brother" data-kin-rel="brother" data-tip="Добавить брата">Брат</button>
+      <button type="button" class="kin__btn kin__btn--f kin__btn--sister" data-kin-rel="sister" data-tip="Добавить сестру">Сестра</button>
+      <div class="kin__self">
+        <div class="kin__avatar" id="kinAvatar">👤</div>
+        <div class="kin__name" id="kinName">Человек</div>
+      </div>
+      <button type="button" class="kin__btn kin__btn--m kin__btn--partner-m" data-kin-rel="partner-m" data-tip="Добавить партнёра-мужчину">♂ Партнёр</button>
+      <button type="button" class="kin__btn kin__btn--f kin__btn--partner-f" data-kin-rel="partner-f" data-tip="Добавить партнёра-женщину">♀ Партнёр</button>
+      <button type="button" class="kin__btn kin__btn--m kin__btn--son" data-kin-rel="son" data-tip="Добавить сына">Сын</button>
+      <button type="button" class="kin__btn kin__btn--f kin__btn--daughter" data-kin-rel="daughter" data-tip="Добавить дочь">Дочь</button>
+    </div>
+    <button type="button" class="kin__extra" data-kin-rel="none" data-tip="Человек без родственных связей">＋ Неродственники</button>
+    <div class="kin__search" id="kinSearch" hidden>
+      <input type="search" id="kinQuery" placeholder="Поиск по имени, фамилии…" autocomplete="off">
+      <div class="kin__list" id="kinList"></div>
+    </div>
+  </div>
+</div>
 
-    <div class="grid">
-      <label class="field">
-        <span>Имя</span>
-        <input name="first" required autocomplete="off" maxlength="120">
-      </label>
-      <label class="field">
-        <span>Отчество</span>
-        <input name="middle" autocomplete="off" maxlength="120">
-      </label>
-      <label class="field">
-        <span>Фамилия</span>
-        <input name="last" autocomplete="off" maxlength="120">
-      </label>
-      <label class="field">
-        <span>Девичья фамилия</span>
-        <input name="maiden" autocomplete="off" maxlength="120">
-      </label>
-      <label class="field">
-        <span>Пол</span>
-        <select name="sex">
-          <option value="m">Мужской</option>
-          <option value="f">Женский</option>
-          <option value="u">Не указан</option>
-        </select>
-      </label>
-      <label class="field">
-        <span>Дата рождения</span>
-        <div class="field__row">
-          <input name="birth" placeholder="12.03.1901" autocomplete="off" maxlength="60">
-          <select name="birthPrecision" aria-label="Точность даты рождения" title="Точность даты рождения">
-            <option value="exact">точно</option>
-            <option value="about">≈ около</option>
-            <option value="before">до</option>
-            <option value="after">после</option>
-            <option value="between">между … и …</option>
-            <option value="free">произвольная</option>
-          </select>
+<!-- Вид древа: поколения и кровные связи -->
+<div class="view-pop" id="viewPop" hidden>
+  <h3 class="view-pop__title">Количество поколений</h3>
+  <p class="view-pop__sub">от главной персоны</p>
+  <input type="range" class="view-pop__range" id="depthRange" min="1" max="7" step="1" value="7">
+  <div class="view-pop__scale"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7+</span></div>
+  <div class="view-pop__modes" id="viewModes"></div>
+  <button type="button" class="btn btn--primary btn--block" id="btnViewApply">Применить фильтры</button>
+</div>
+
+<div class="modal modal--editor" id="modal" hidden>
+  <form class="editor" id="personForm" novalidate>
+    <div class="editor__left">
+      <div class="editor__photo" id="editorPhoto">
+        <span class="editor__initials" id="editorInitials">👤</span>
+      </div>
+      <div class="editor__progress">
+        <div class="editor__progress-top">
+          <span>Прогресс заполнения</span>
+          <b id="editorProgressValue">0%</b>
         </div>
-        <input name="birth2" class="field__second" placeholder="вторая дата" autocomplete="off" maxlength="60" hidden>
-      </label>
-      <label class="field">
-        <span>Место рождения</span>
-        <input name="birthPlace" autocomplete="off" maxlength="200">
-      </label>
-      <label class="field">
-        <span>Место проживания</span>
-        <input name="residence" autocomplete="off" maxlength="200" placeholder="город, страна">
-      </label>
-      <label class="field field--check field--wide">
-        <input type="checkbox" name="alive" id="personAlive" checked>
-        <span>Жив(а) — дата смерти неизвестна</span>
-      </label>
-      <label class="field">
-        <span>Дата смерти</span>
-        <div class="field__row">
-          <input name="death" placeholder="02.11.1962" autocomplete="off" maxlength="60">
-          <select name="deathPrecision" aria-label="Точность даты смерти" title="Точность даты смерти">
-            <option value="exact">точно</option>
-            <option value="about">≈ около</option>
-            <option value="before">до</option>
-            <option value="after">после</option>
-            <option value="between">между … и …</option>
-            <option value="free">произвольная</option>
-          </select>
-        </div>
-        <input name="death2" class="field__second" placeholder="вторая дата" autocomplete="off" maxlength="60" hidden>
-      </label>
-      <label class="field">
-        <span>Место смерти</span>
-        <input name="deathPlace" autocomplete="off" maxlength="200">
-      </label>
-      <label class="field">
-        <span>Место захоронения</span>
-        <input name="burialPlace" autocomplete="off" maxlength="200" placeholder="кладбище, город">
-      </label>
-      <label class="field field--wide">
-        <span>Примечание <em class="field__hint">до 140 символов, видно в карточке</em></span>
-        <input name="note" autocomplete="off" maxlength="140" placeholder="например: живёт в Стерлитамаке">
-      </label>
-      <label class="field field--wide">
-        <span>Биография и заметки</span>
-        <textarea name="bio" rows="3" maxlength="5000"></textarea>
-      </label>
+        <div class="editor__progress-bar"><i id="editorProgressBar"></i></div>
+      </div>
+      <button type="button" class="btn btn--dark btn--block" id="editorBioJump">Заполнить биографию</button>
     </div>
 
-    <p class="dialog__error" id="formError" hidden></p>
+    <div class="editor__main">
+      <header class="editor__head">
+        <h2 class="editor__title" id="dialogTitle">Новый человек</h2>
+        <span class="editor__age" id="editorAge" hidden></span>
+        <button type="button" class="icon-btn editor__close" id="btnCancelTop" aria-label="Закрыть без сохранения">×</button>
+      </header>
+      <p class="dialog__hint" id="linkHint"></p>
 
-    <div class="dialog__actions">
+      <nav class="editor__tabs" id="editorTabs">
+        <button type="button" class="editor__tab is-active" data-editor-tab="main">Основное</button>
+        <button type="button" class="editor__tab" data-editor-tab="person">Личность</button>
+      </nav>
+
+      <div class="editor__body">
+        <div class="editor__pane" data-editor-pane="main">
+          <div class="grid">
+            <label class="field">
+              <span>Фамилия</span>
+              <input name="last" autocomplete="off" maxlength="120">
+            </label>
+            <label class="field">
+              <span>Имя</span>
+              <input name="first" required autocomplete="off" maxlength="120">
+            </label>
+            <label class="field">
+              <span>Отчество</span>
+              <input name="middle" autocomplete="off" maxlength="120">
+            </label>
+            <label class="field">
+              <span>Фамилия при рождении</span>
+              <input name="maiden" autocomplete="off" maxlength="120">
+            </label>
+          </div>
+
+          <section class="editor__section">
+            <h3 class="editor__section-title"><span class="editor__icon">🎂</span>Рождение</h3>
+        <div class="grid">
+          <label class="field field--wide">
+            <span>Дата рождения</span>
+            <div class="field__row">
+              <input name="birth" placeholder="29.06.2004" autocomplete="off" maxlength="60">
+              <select name="birthPrecision" aria-label="Точность даты" title="Точность даты">
+                <option value="exact">Дата</option>
+                <option value="about">≈ около</option>
+                <option value="before">до даты</option>
+                <option value="after">после даты</option>
+                <option value="between">между … и …</option>
+                <option value="free">произвольная</option>
+              </select>
+            </div>
+            <input name="birth2" class="field__second" placeholder="вторая дата" autocomplete="off" maxlength="60" hidden>
+          </label>
+        </div>
+            <div class="grid">
+              <label class="field">
+                <span>Место рождения</span>
+                <input name="birthPlace" autocomplete="off" maxlength="200" placeholder="город">
+              </label>
+              <label class="field">
+                <span>Место проживания</span>
+                <input name="residence" autocomplete="off" maxlength="200" placeholder="город, страна">
+              </label>
+            </div>
+          </section>
+
+          <section class="editor__section">
+            <h3 class="editor__section-title"><span class="editor__icon">🕯</span>Смерть</h3>
+        <div class="grid">
+          <label class="field field--wide">
+            <span>Дата смерти</span>
+            <div class="field__row">
+              <input name="death" placeholder="02.11.1962" autocomplete="off" maxlength="60">
+              <select name="deathPrecision" aria-label="Точность даты" title="Точность даты">
+                <option value="exact">Дата</option>
+                <option value="about">≈ около</option>
+                <option value="before">до даты</option>
+                <option value="after">после даты</option>
+                <option value="between">между … и …</option>
+                <option value="free">произвольная</option>
+              </select>
+            </div>
+            <input name="death2" class="field__second" placeholder="вторая дата" autocomplete="off" maxlength="60" hidden>
+          </label>
+        </div>
+            <div class="grid">
+              <label class="field">
+                <span>Место смерти</span>
+                <input name="deathPlace" autocomplete="off" maxlength="200" placeholder="город">
+              </label>
+              <label class="field">
+                <span>Место захоронения</span>
+                <input name="burialPlace" autocomplete="off" maxlength="200" placeholder="кладбище, город">
+              </label>
+            </div>
+          </section>
+        </div>
+
+        <div class="editor__pane" data-editor-pane="person" hidden>
+          <div class="grid">
+            <label class="field">
+              <span>Пол</span>
+              <select name="sex">
+                <option value="m">Мужской</option>
+                <option value="f">Женский</option>
+                <option value="u">Не указан</option>
+              </select>
+            </label>
+            <label class="field field--check">
+              <input type="checkbox" name="alive" id="personAlive" checked>
+              <span>Жив(а) — дата смерти неизвестна</span>
+            </label>
+          </div>
+
+          <section class="editor__section">
+            <h3 class="editor__section-title"><span class="editor__icon">📝</span>Заметки</h3>
+            <div class="grid">
+              <label class="field field--wide">
+                <span>Примечание <em class="field__hint">до 140 символов</em></span>
+                <input name="note" autocomplete="off" maxlength="140" placeholder="например: живёт в Стерлитамаке">
+              </label>
+              <label class="field field--wide">
+                <span>Биография и заметки</span>
+                <textarea name="bio" rows="5" maxlength="5000"></textarea>
+              </label>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <aside class="editor__side">
+      <div class="editor__side-card">
+        <h3 class="editor__side-title">Родители</h3>
+        <div class="editor__chips" id="editorParents"></div>
+      </div>
+      <div class="editor__side-card">
+        <h3 class="editor__side-title">Семья</h3>
+        <div class="editor__chips" id="editorFamily"></div>
+      </div>
+    </aside>
+
+    <footer class="editor__footer">
+      <p class="dialog__error" id="formError" hidden></p>
       <button type="button" class="btn" id="btnCancel">Отмена</button>
       <button type="submit" class="btn btn--primary">Сохранить</button>
-    </div>
+    </footer>
   </form>
 </div>
 
