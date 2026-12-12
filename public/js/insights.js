@@ -394,6 +394,9 @@
         (person.spouses || []).length ||
         list.some((other) => (other.parents || []).indexOf(person.id) !== -1);
 
+      if (person.sex !== 'm' && person.sex !== 'f') {
+        add('no-sex', 'warn', 'Не указан пол: ' + name, [person.id]);
+      }
       if (!birth.year && !death.year) {
         add('no-dates', 'warn', 'У человека нет ни одной даты: ' + name, [person.id]);
       }
@@ -649,6 +652,7 @@
     const colors = opts.colors || {};
     const male = colors.male || '#3a6ea5';
     const female = colors.female || '#a8446f';
+    const neutral = colors.neutral || '#6b7671';
     const ink = colors.ink || '#16211d';
     const muted = colors.muted || '#667471';
     const line = colors.line || '#b9c7c0';
@@ -683,7 +687,7 @@
 
     for (const node of nodes) {
       const person = node.person || {};
-      const accent = person.sex === 'f' ? female : male;
+      const accent = person.sex === 'f' ? female : person.sex === 'u' ? neutral : male;
       parts.push('<g>');
       parts.push(
         '<rect x="' + node.x + '" y="' + node.y + '" width="' + node.w + '" height="' + node.h +
@@ -710,6 +714,14 @@
         '<text x="' + (node.x + 54) + '" y="' + (node.y + 50) + '" font-size="11.5" fill="' + muted + '">' +
           escapeXml(yearsText(person) || '—') + '</text>'
       );
+      if (String(person.death || '').trim()) {
+        const candleX = node.x + node.w - 22;
+        const candleY = node.y + node.h - 28;
+        parts.push(
+          '<g><rect x="' + candleX + '" y="' + (candleY + 9) + '" width="7" height="15" rx="2" fill="#d9b382"/>' +
+            '<ellipse cx="' + (candleX + 3.5) + '" cy="' + (candleY + 4) + '" rx="3" ry="4.5" fill="#f0a13a"/></g>'
+        );
+      }
       parts.push('</g>');
     }
 

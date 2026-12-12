@@ -192,6 +192,21 @@ const duplicates = I.checkTree([
 ]);
 check('дубликаты найдены', duplicates.issues.some((i) => i.type === 'duplicate'), duplicates.issues.map((i) => i.type));
 
+const noSex = I.checkTree([{ id: 's', first: 'Безымянный', sex: '', birth: '1950' }]);
+check('не указан пол — найдено', noSex.issues.some((i) => i.type === 'no-sex'), noSex.issues.map((i) => i.type));
+check('пол m/f не считается проблемой',
+  !I.checkTree([{ id: 'm1', first: 'Иван', last: 'П', sex: 'm' }]).issues.some((i) => i.type === 'no-sex'));
+
+const svgDead = I.treeToSvg({
+  nodes: [
+    { id: 'x', x: 0, y: 0, w: 188, h: 76, person: { first: 'Умерший', last: 'Тестов', death: '1962' } },
+    { id: 'y', x: 0, y: 200, w: 188, h: 76, person: { first: 'Живой', last: 'Тестов' } }
+  ],
+  links: [],
+  bounds: { width: 200, height: 300 }
+});
+check('в SVG есть свеча только у умершего', (svgDead.match(/#f0a13a/g) || []).length === 1, (svgDead.match(/#f0a13a/g) || []).length);
+
 const future = I.checkTree([{ id: 'f', first: 'Будущий', birth: '2999' }]);
 check('дата из будущего замечена', future.issues.some((i) => i.type === 'future-birth'));
 

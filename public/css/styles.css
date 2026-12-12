@@ -1593,3 +1593,40 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .tl-item { grid-template-columns: 1fr; gap: 2px; }
   .tl-item__place { display: none; }
 }
+
+/* ── Свеча у умерших ── */
+
+.node__candle {
+  position: absolute;
+  top: -9px;
+  right: -7px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+/* ── Пол не указан ── */
+
+.node--u {
+  border-left-color: var(--muted);
+}
+
+.node--u .node__avatar {
+  background: var(--muted);
+}
+
+.person-head__avatar--u {
+  background: var(--muted);
+}
+
+.table__row--u .table__avatar {
+  background: var(--muted);
+}

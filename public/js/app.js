@@ -131,6 +131,7 @@
     section: 'tree',
     people: { query: '', filter: 'all', sort: 'name' },
     treeFilter: { status: 'all', surname: '', branchId: null },
+    checkFilter: 'all',
     selfId: null,
     stories: [],
     storiesLoaded: false,
@@ -369,8 +370,10 @@
     const hideDates = !canEdit() && state.hideLiving;
     for (const node of state.tree.nodes) {
       const p = node.person;
-      const cls = 'node' + (p.sex === 'f' ? ' node--f' : '');
+      const cls =
+        'node' + (p.sex === 'f' ? ' node--f' : p.sex === 'u' ? ' node--u' : '');
       const years = hideDates && I.isAlive(p) ? 'даты скрыты' : yearsOf(p);
+      const candle = I.isAlive(p) ? '' : '<span class="node__candle" title="умер(ла)">🕯</span>';
       parts.push(
         '<div class="' + cls + '" data-id="' + attr(p.id) + '" tabindex="0" role="button"' +
           ' aria-label="' + attr(nameOf(p)) + '"' +
@@ -381,6 +384,7 @@
             '<button type="button" data-act="add-child" title="Добавить ребёнка">↓</button>' +
           '</span>' +
           '<span class="node__avatar">' + attr(initialsOf(p)) + '</span>' +
+          candle +
           '<span class="node__text">' +
             '<span class="node__name">' + attr(nameOf(p)) + '</span>' +
             '<span class="node__years">' + attr(years) + '</span>' +
@@ -946,7 +950,7 @@
       first: first,
       last: form.elements.last.value.trim(),
       maiden: form.elements.maiden.value.trim(),
-      sex: form.elements.sex.value === 'f' ? 'f' : 'm',
+      sex: form.elements.sex.value === 'f' ? 'f' : form.elements.sex.value === 'u' ? 'u' : 'm',
       birth: I.joinPrecision(form.elements.birth.value, form.elements.birthPrecision.value),
       birthPlace: form.elements.birthPlace.value.trim(),
       death: form.elements.alive.checked
@@ -1202,7 +1206,8 @@
           .map((row) => {
             const p = row.person;
             return (
-              '<button type="button" class="table__row' + (p.sex === 'f' ? ' table__row--f' : '') +
+              '<button type="button" class="table__row' +
+              (p.sex === 'f' ? ' table__row--f' : p.sex === 'u' ? ' table__row--u' : '') +
               '" data-person="' + attr(p.id) + '">' +
                 '<span class="table__avatar">' + attr(I.initials(p)) + '</span>' +
                 '<span class="table__name">' + attr(row.name) + '</span>' +
@@ -1325,8 +1330,55 @@
       );
     }
 
-    const labels = { error: 'ошибка', warn: 'проверить', info: 'заметка' };
-    const items = report.issues
+    const labels = {
+      error: 'ошибка',
+      warn: 'проверить',
+      info: 'заметка'
+    };
+
+    const typeLabels = {
+      'no-dates': 'без дат',
+      'no-family': 'без связей',
+      'no-sex': 'не указан пол',
+      'death-before-birth': 'смерть раньше рождения',
+      'future-birth': 'дата из будущего',
+      'long-life': 'возраст >110',
+      'parent-younger': 'родитель младше',
+      'parent-too-young': 'разница <12 лет',
+      'self-spouse': 'супруг — сам себе',
+      'broken-link': 'битая связь',
+      duplicate: 'дубликаты',
+      'spouse-is-parent': 'супруг — родитель',
+      'spouse-is-child': 'супруг — ребёнок'
+    };
+
+    const counts = new Map();
+    for (const issue of report.issues) {
+      counts.set(issue.type, (counts.get(issue.type) || 0) + 1);
+    }
+    if (state.checkFilter !== 'all' && !counts.has(state.checkFilter)) {
+      state.checkFilter = 'all';
+    }
+    const filterChips =
+      '<div class="chips" id="checkFilters" style="margin-bottom:10px">' +
+      '<button type="button" class="chip' + (state.checkFilter === 'all' ? ' is-active' : '') +
+      '" data-check-filter="all">Все · ' + report.issues.length + '</button>' +
+      Array.from(counts.entries())
+        .map(
+          ([type, count]) =>
+            '<button type="button" class="chip' + (state.checkFilter === type ? ' is-active' : '') +
+            '" data-check-filter="' + attr(type) + '">' +
+            attr(typeLabels[type] || type) + ' · ' + count + '</button>'
+        )
+        .join('') +
+      '</div>';
+
+    const visibleIssues =
+      state.checkFilter === 'all'
+        ? report.issues
+        : report.issues.filter((issue) => issue.type === state.checkFilter);
+
+    const items = visibleIssues
       .map((issue) => {
         const personId = issue.ids && issue.ids.length ? issue.ids[0] : null;
         const canMerge = issue.type === 'duplicate' && canEdit() && issue.ids && issue.ids.length > 1;
@@ -1348,6 +1400,7 @@
       .join('');
 
     return (
+      filterChips +
       '<div class="chips" style="margin-bottom:10px">' +
         '<span class="chip chip--muted">ошибок: ' + report.errors + '</span>' +
         '<span class="chip chip--muted">предупреждений: ' + report.warnings + '</span>' +
@@ -2175,19 +2228,25 @@
     }
 
     const versions = state.history
-      .map(
-        (item) =>
+      .map((item) => {
+        const author = item.authorId
+          ? (state.members || []).find((member) => member.id === item.authorId)
+          : null;
+        const authorName = author ? author.name || author.email : item.authorId ? 'участник' : 'система';
+        return (
           '<div class="hist-row">' +
             '<div class="hist-row__info">' +
               '<div class="hist-row__title">Версия ' + (item.version || '?') + '</div>' +
-              '<div class="hist-row__sub">' + attr(String(item.createdAt || '').slice(0, 16).replace('T', ' ')) +
+              '<div class="hist-row__sub">' + attr(authorName) + ' · ' +
+              attr(String(item.createdAt || '').slice(0, 16).replace('T', ' ')) +
               ' · ' + (item.persons || 0) + ' чел.</div>' +
             '</div>' +
             (canEdit()
               ? '<button type="button" class="btn" data-restore="' + attr(item.id) + '">Вернуть</button>'
               : '') +
           '</div>'
-      )
+        );
+      })
       .join('');
 
     const trash = state.trash || [];
@@ -2446,6 +2505,7 @@
       const result = await Api.saveTree(treeId, version, persons);
       if (state.treeId !== treeId) return; // пользователь уже переключил древо
       state.version = result.version;
+      state.extrasLoaded = false;
       setSaveStatus(dirty ? 'Сохранение…' : 'Сохранено', dirty ? 'pending' : 'ok');
     } catch (error) {
       if (state.treeId !== treeId) return;
@@ -3396,6 +3456,12 @@
       const filter = event.target.closest('[data-filter]');
       if (filter) {
         state.people.filter = filter.dataset.filter;
+        renderSection();
+        return;
+      }
+      const checkFilter = event.target.closest('[data-check-filter]');
+      if (checkFilter) {
+        state.checkFilter = checkFilter.dataset.checkFilter;
         renderSection();
         return;
       }

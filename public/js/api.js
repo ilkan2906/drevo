@@ -265,7 +265,7 @@
         first: row.first || '',
         last: row.last || '',
         maiden: row.maiden || '',
-        sex: row.sex === 'f' ? 'f' : 'm',
+        sex: row.sex === 'f' ? 'f' : row.sex === 'u' ? 'u' : 'm',
         birth: row.birth || '',
         birthPlace: row.birth_place || '',
         death: row.death || '',
@@ -571,12 +571,13 @@
     const rows =
       (await request(
         '/rest/v1/tree_history?tree_id=eq.' + encodeURIComponent(treeId) +
-          '&select=id,version,persons,created_at&order=id.desc&limit=40'
+          '&select=id,version,persons,author_id,created_at&order=id.desc&limit=40'
       )) || [];
     return rows.map((row) => ({
       id: row.id,
       version: row.version,
       persons: row.persons,
+      authorId: row.author_id || null,
       createdAt: row.created_at
     }));
   }
