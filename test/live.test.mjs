@@ -160,7 +160,14 @@ const messy = await rpc(
 check('мусор в связях и длинный текст приняты', Number(messy.data) === 3, messy);
 
 const cleaned = await call('/rest/v1/relations?tree_id=eq.' + treeId + '&select=*', { token: ownerUser.token });
-check('самосвязи и несуществующие id отброшены', (cleaned.data || []).length === 2, cleaned.data);
+check(
+  'самосвязи и несуществующие id отброшены',
+  (cleaned.data || []).length === 1 &&
+    cleaned.data[0].person_id === 'a' &&
+    cleaned.data[0].relative_id === 'b' &&
+    cleaned.data[0].relation_type === 'blood',
+  cleaned.data
+);
 
 /* ── 4. Чужой не видит ничего ───────────────────────────────── */
 
