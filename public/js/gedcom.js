@@ -18,6 +18,16 @@
   function toGedcomDate(value) {
     const raw = String(value || '').trim();
     if (!raw) return '';
+    if (raw.charAt(0) === '(' && raw.charAt(raw.length - 1) === ')') {
+      return '(' + raw.slice(1, -1).trim() + ')';
+    }
+    const between = /^между\s+(.+?)\s+и\s+(.+)$/i.exec(raw);
+    if (between) {
+      const from = toGedcomDate(between[1]);
+      const to = toGedcomDate(between[2]);
+      if (from && to) return 'BET ' + from + ' AND ' + to;
+      if (from) return from;
+    }
     const prefix = /^ок\.?\s*/i.test(raw) ? 'ABT ' : /^до\s*/i.test(raw) ? 'BEF ' : /^после\s*/i.test(raw) ? 'AFT ' : '';
     let text = raw.replace(/^(ок\.?|до|после)\s*/i, '').trim();
 
@@ -44,25 +54,34 @@
 
   /** «12 MAR 1901» → «12.03.1901», «ABT 1950» → «ок. 1950». */
   function fromGedcomDate(value) {
-    const raw = String(value || '').trim().toUpperCase();
+    const raw = String(value || '').trim();
     if (!raw) return '';
+    if (raw.charAt(0) === '(' && raw.charAt(raw.length - 1) === ')') {
+      return '(' + raw.slice(1, -1).trim() + ')';
+    }
+    const upper = raw.toUpperCase();
     let prefix = '';
     let text = raw;
-    if (text.startsWith('ABT ') || text.startsWith('CAL ') || text.startsWith('EST ')) {
+    if (upper.startsWith('ABT ') || upper.startsWith('CAL ') || upper.startsWith('EST ')) {
       prefix = 'ок. ';
-      text = text.replace(/^(ABT|CAL|EST)\s+/, '');
-    } else if (text.startsWith('BEF ')) {
+      text = raw.slice(4);
+    } else if (upper.startsWith('BEF ')) {
       prefix = 'до ';
-      text = text.slice(4);
-    } else if (text.startsWith('AFT ')) {
+      text = raw.slice(4);
+    } else if (upper.startsWith('AFT ')) {
       prefix = 'после ';
-      text = text.slice(4);
-    } else if (text.startsWith('BET ')) {
-      const bet = /^BET\s+(\d{3,4})\s+AND\s+(\d{3,4})/.exec(text);
-      if (bet) return bet[1] + '-' + bet[2];
+      text = raw.slice(4);
+    } else if (upper.startsWith('BET ')) {
+      const bet = /^BET\s+(.+?)\s+AND\s+(.+)$/i.exec(raw);
+      if (bet) {
+        const from = fromGedcomDate(bet[1]);
+        const to = fromGedcomDate(bet[2]);
+        if (from && to) return 'между ' + from + ' и ' + to;
+      }
     }
 
-    const full = /^(\d{1,2})\s+([A-Z]{3,})\s+(\d{3,4})/.exec(text);
+    const up = text.toUpperCase();
+    const full = /^(\d{1,2})\s+([A-Z]{3,})\s+(\d{3,4})/.exec(up);
     if (full) {
       const month = MONTHS.indexOf(full[2]) + 1;
       if (month) {
@@ -70,15 +89,15 @@
       }
     }
 
-    const monthOnly = /^([A-Z]{3,})\s+(\d{3,4})$/.exec(text);
+    const monthOnly = /^([A-Z]{3,})\s+(\d{3,4})$/.exec(up);
     if (monthOnly) {
       const month = MONTHS.indexOf(monthOnly[1]) + 1;
       if (month) return prefix + String(month).padStart(2, '0') + '.' + monthOnly[2];
     }
 
-    const year = /(\d{3,4})/.exec(text);
+    const year = /(\d{3,4})/.exec(up);
     if (year) return prefix + year[1];
-    return prefix ? prefix + value.trim() : value.trim();
+    return prefix ? prefix + text.trim() : text.trim();
   }
 
   const clean = (value, max) => String(value || '').replace(/\r?\n/g, ' ').trim().slice(0, max || 200);

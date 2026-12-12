@@ -463,6 +463,10 @@
   /** «07 июн 1983» — короткая дата для карточки. */
   function shortDate(value) {
     const parsed = I.parseDate(value);
+    if (parsed.precision === 'between' && parsed.year && parsed.yearTo) {
+      return parsed.year + '–' + parsed.yearTo;
+    }
+    if (parsed.precision === 'free') return String(parsed.raw || '').replace(/^\(|\)$/g, '');
     if (!parsed.year) return String(value || '');
     const months = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
     if (parsed.day && parsed.month) {
@@ -760,6 +764,7 @@
       fact('Проживание', p.residence) +
       fact('Смерть', hideDates ? 'скрыто' : [p.death, p.deathPlace].filter(Boolean).join(' · ')) +
       fact('Захоронение', p.burialPlace) +
+      fact('Примечание', p.note) +
       fact('Возраст', hideDates ? 'скрыто' : ageOf(p)) +
       fact('Статус', I.isAlive(p) ? 'жив(а)' : 'умер(ла)');
 
@@ -983,15 +988,18 @@
       if (!p) return;
       els.dialogTitle.textContent = 'Изменить: ' + nameOf(p);
       els.linkHint.textContent = '';
-      ['first', 'middle', 'last', 'maiden', 'birthPlace', 'residence', 'deathPlace', 'burialPlace', 'bio'].forEach((key) => {
+      ['first', 'middle', 'last', 'maiden', 'birthPlace', 'residence', 'deathPlace', 'burialPlace', 'note', 'bio'].forEach((key) => {
         els.form.elements[key].value = p[key] || '';
       });
       const birth = I.splitPrecision(p.birth);
       const death = I.splitPrecision(p.death);
       els.form.elements.birth.value = birth.text;
       els.form.elements.birthPrecision.value = birth.precision;
+      if (els.form.elements.birth2) els.form.elements.birth2.value = birth.text2 || '';
       els.form.elements.death.value = death.text;
       els.form.elements.deathPrecision.value = death.precision;
+      if (els.form.elements.death2) els.form.elements.death2.value = death.text2 || '';
+      syncDateFields();
       els.form.elements.alive.checked = I.isAlive(p);
       syncAliveFields();
       els.form.elements.sex.value = p.sex === 'f' ? 'f' : p.sex === 'u' ? 'u' : 'm';
@@ -1030,9 +1038,28 @@
     const alive = els.form.elements.alive.checked;
     els.form.elements.death.disabled = alive;
     els.form.elements.deathPrecision.disabled = alive;
+    if (els.form.elements.death2) els.form.elements.death2.disabled = alive;
     if (alive) {
       els.form.elements.death.value = '';
       els.form.elements.deathPrecision.value = 'exact';
+    }
+    syncDateFields();
+  }
+
+  /** Показывает вторую дату для «между … и …», подсказывает формат для «произвольной». */
+  function syncDateFields() {
+    for (const key of ['birth', 'death']) {
+      const select = els.form.elements[key + 'Precision'];
+      const input = els.form.elements[key];
+      const second = els.form.elements[key + '2'];
+      if (!select || !input) continue;
+      const mode = select.value;
+      if (second) {
+        second.hidden = mode !== 'between';
+        if (mode !== 'between') second.value = mode === 'between' ? second.value : '';
+      }
+      input.placeholder = mode === 'free' ? 'любой текст, например: весна 1942' : '12.03.1901';
+      input.maxLength = mode === 'free' || mode === 'between' ? 60 : 60;
     }
   }
 
@@ -1065,14 +1092,23 @@
       last: form.elements.last.value.trim(),
       maiden: form.elements.maiden.value.trim(),
       sex: form.elements.sex.value === 'f' ? 'f' : form.elements.sex.value === 'u' ? 'u' : 'm',
-      birth: I.joinPrecision(form.elements.birth.value, form.elements.birthPrecision.value),
+      birth: I.joinPrecision(
+        form.elements.birth.value,
+        form.elements.birthPrecision.value,
+        form.elements.birth2 ? form.elements.birth2.value : ''
+      ),
       birthPlace: form.elements.birthPlace.value.trim(),
       residence: form.elements.residence ? form.elements.residence.value.trim() : '',
       death: form.elements.alive.checked
         ? ''
-        : I.joinPrecision(form.elements.death.value, form.elements.deathPrecision.value),
+        : I.joinPrecision(
+            form.elements.death.value,
+            form.elements.deathPrecision.value,
+            form.elements.death2 ? form.elements.death2.value : ''
+          ),
       deathPlace: form.elements.alive.checked ? '' : form.elements.deathPlace.value.trim(),
       burialPlace: form.elements.burialPlace ? form.elements.burialPlace.value.trim() : '',
+      note: form.elements.note ? form.elements.note.value.trim().slice(0, 140) : '',
       bio: form.elements.bio.value.trim()
     };
 
@@ -1180,7 +1216,7 @@
     }
     const words = q.split(/\s+/);
     const matches = state.family.persons.filter((p) => {
-      const haystack = [p.first, p.last, p.maiden, p.birth, p.death, p.birthPlace, p.residence, p.deathPlace, p.burialPlace, p.bio]
+      const haystack = [p.first, p.last, p.maiden, p.birth, p.death, p.birthPlace, p.residence, p.deathPlace, p.burialPlace, p.note, p.bio]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
@@ -3837,6 +3873,8 @@
     });
 
     els.form.elements.alive.addEventListener('change', syncAliveFields);
+    els.form.elements.birthPrecision.addEventListener('change', syncDateFields);
+    els.form.elements.deathPrecision.addEventListener('change', syncDateFields);
 
     /* карта мест, печать, SVG */
     els.viewBody.addEventListener('click', (event) => {

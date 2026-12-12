@@ -273,6 +273,7 @@
         death: row.death || '',
         deathPlace: row.death_place || '',
         burialPlace: row.burial_place || '',
+        note: row.note || '',
         bio: row.bio || '',
         parents: [],
         spouses: [],

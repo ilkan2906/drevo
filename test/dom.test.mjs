@@ -112,5 +112,15 @@ check('перестройка древа передаёт rootId в раскла
 check('чип «Древо от персоны» есть в разметке', html.includes('id="treeRootChip"'));
 check('раскладка знает про rootId', read('public/js/layout.js').includes('opts.rootId'));
 
+
+/* примечание и вторые даты */
+check('в форме есть примечание на 140 символов', /name="note"[^>]*maxlength="140"/.test(html));
+check('в форме есть вторые даты', html.includes('name="birth2"') && html.includes('name="death2"'));
+check('в селекторах точности есть между и произвольная', html.includes('value="between"') && html.includes('value="free"'));
+check('форма собирает интервал дат', /joinPrecision\([\s\S]{0,140}birth2/.test(app));
+check('API читает примечание', api.includes('row.note'));
+check('карточка показывает примечание', app.includes("fact('Примечание'"));
+check('миграция 0007 добавляет note', /add column if not exists note/.test(read('supabase/migrations/0007_note.sql')));
+
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
 process.exit(failed ? 1 : 0);

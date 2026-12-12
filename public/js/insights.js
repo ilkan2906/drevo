@@ -10,9 +10,22 @@
     before: 'до ',
     after: 'после '
   };
+  const BETWEEN_PREFIX = 'между ';
 
   function splitPrecision(text) {
     const value = String(text || '').trim();
+    if (value.charAt(0) === '(' && value.charAt(value.length - 1) === ')') {
+      return { precision: 'free', text: value.slice(1, -1).trim() };
+    }
+    if (value.toLowerCase().indexOf(BETWEEN_PREFIX.trim()) === 0) {
+      const inner = value.slice(BETWEEN_PREFIX.length).trim();
+      const parts = inner.split(/\s+и\s+/i);
+      return {
+        precision: 'between',
+        text: String(parts[0] || '').trim(),
+        text2: String(parts[1] || '').trim()
+      };
+    }
     for (const key of Object.keys(PRECISION_PREFIX)) {
       const prefix = PRECISION_PREFIX[key];
       if (value.toLowerCase().indexOf(prefix.trim()) === 0) {
@@ -22,15 +35,46 @@
     return { precision: 'exact', text: value };
   }
 
-  function joinPrecision(text, precision) {
+  function joinPrecision(text, precision, text2) {
     const value = String(text || '').trim();
+    const second = String(text2 || '').trim();
+    if (precision === 'free') return value ? '(' + value + ')' : '';
+    if (precision === 'between') {
+      if (!value) return '';
+      if (!second) return value;
+      return 'между ' + value + ' и ' + second;
+    }
     if (!value) return '';
     return (PRECISION_PREFIX[precision] || '') + value;
   }
 
   /** Разбирает «12.03.1901», «1901», «март 1901», «1901-1905», «ок. 1901». */
   function parseDate(value) {
-    const { precision, text } = splitPrecision(value);
+    const { precision, text, text2 } = splitPrecision(value);
+
+    if (precision === 'between') {
+      const from = parseDate(text);
+      const to = parseDate(text2);
+      return {
+        raw: String(value || '').trim(),
+        precision: 'between',
+        year: from.year,
+        yearTo: to.year,
+        month: from.month,
+        day: from.day,
+        valid: !!(from.year || to.year)
+      };
+    }
+
+    if (precision === 'free') {
+      const inner = parseDate(text);
+      return Object.assign({}, inner, {
+        raw: String(value || '').trim(),
+        precision: 'free',
+        valid: String(text || '').trim() !== ''
+      });
+    }
+
     const result = {
       raw: String(value || '').trim(),
       precision: precision,

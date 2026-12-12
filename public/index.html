@@ -177,8 +177,11 @@
             <option value="about">≈ около</option>
             <option value="before">до</option>
             <option value="after">после</option>
+            <option value="between">между … и …</option>
+            <option value="free">произвольная</option>
           </select>
         </div>
+        <input name="birth2" class="field__second" placeholder="вторая дата" autocomplete="off" maxlength="60" hidden>
       </label>
       <label class="field">
         <span>Место рождения</span>
@@ -201,8 +204,11 @@
             <option value="about">≈ около</option>
             <option value="before">до</option>
             <option value="after">после</option>
+            <option value="between">между … и …</option>
+            <option value="free">произвольная</option>
           </select>
         </div>
+        <input name="death2" class="field__second" placeholder="вторая дата" autocomplete="off" maxlength="60" hidden>
       </label>
       <label class="field">
         <span>Место смерти</span>
@@ -211,6 +217,10 @@
       <label class="field">
         <span>Место захоронения</span>
         <input name="burialPlace" autocomplete="off" maxlength="200" placeholder="кладбище, город">
+      </label>
+      <label class="field field--wide">
+        <span>Примечание <em class="field__hint">до 140 символов, видно в карточке</em></span>
+        <input name="note" autocomplete="off" maxlength="140" placeholder="например: живёт в Стерлитамаке">
       </label>
       <label class="field field--wide">
         <span>Биография и заметки</span>

@@ -36,7 +36,8 @@ check('диапазон → BET ... AND', G.toGedcomDate('1901-1905') === 'BET 1
 check('GEDCOM → дд.мм.гггг', G.fromGedcomDate('12 MAR 1901') === '12.03.1901', G.fromGedcomDate('12 MAR 1901'));
 check('ABT → ок.', G.fromGedcomDate('ABT 1898') === 'ок. 1898');
 check('BEF → до', G.fromGedcomDate('BEF 1917') === 'до 1917');
-check('BET → диапазон', G.fromGedcomDate('BET 1901 AND 1905') === '1901-1905');
+check('BET → интервал', G.fromGedcomDate('BET 1901 AND 1905') === 'между 1901 и 1905', G.fromGedcomDate('BET 1901 AND 1905'));
+check('старый диапазон 1901-1905 по-прежнему читается', I.parseDate('1901-1905').yearTo === 1905);
 check('пустая дата', G.toGedcomDate('') === '' && G.fromGedcomDate('') === '');
 
 /* ── Экспорт ──────────────────────────────────────────────────── */
