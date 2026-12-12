@@ -1630,3 +1630,163 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .table__row--u .table__avatar {
   background: var(--muted);
 }
+
+/* ── Меню карточки ── */
+
+.node__menu {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .12s, background .12s, color .12s;
+}
+
+.node:hover .node__menu,
+.node:focus-within .node__menu,
+.node.is-selected .node__menu { opacity: 1; }
+
+.node__menu:hover {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.is-viewer .node__menu { display: none; }
+
+.card-menu {
+  position: fixed;
+  min-width: 232px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  z-index: 120;
+}
+
+.card-menu__item {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.card-menu__item:hover,
+.card-menu__item:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.card-menu__item--danger { color: var(--danger); }
+.card-menu__item--danger:hover { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); }
+
+/* ── Подсказки ── */
+
+.tip {
+  position: fixed;
+  max-width: 280px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #1d2a26;
+  color: #f2f7f4;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: pre-line;
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
+  z-index: 200;
+  opacity: .98;
+}
+
+/* ── Настройки отображения ── */
+
+.dialog--settings { width: min(460px, 100%); }
+
+.settings { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 4px; }
+
+.settings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.settings__row:hover { background: var(--surface-2); }
+
+.settings__row input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.settings__row select {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+/* ── Доп. данные на карточке ── */
+
+.node__kin {
+  position: absolute;
+  left: 10px;
+  bottom: -9px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.node__progress {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 5px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.node__progress i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: .7;
+}
+
+.node.is-selected .node__progress { bottom: 4px; }

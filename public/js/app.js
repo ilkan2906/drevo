@@ -105,6 +105,9 @@
     eventError: $('#eventError'),
     privacyLiving: $('#privacyLiving'),
     btnShareTree: $('#btnShareTree'),
+    settingsModal: $('#settingsModal'),
+    cardMenu: $('#cardMenu'),
+    tip: $('#tip'),
     publicCard: $('#publicCard')
   };
 
@@ -143,7 +146,9 @@
     eventEdit: null,
     hideLiving: false,
     drag: null,
-    suppressClick: false
+    suppressClick: false,
+    menuPersonId: null,
+    settings: { candle: true, age: false, kin: false, note: false, progress: false }
   };
 
   /* ── Утилиты ─────────────────────────────────────────────────── */
@@ -368,31 +373,73 @@
   function renderNodes() {
     const parts = [];
     const hideDates = !canEdit() && state.hideLiving;
+    const settings = state.settings;
+    const kin = settings.kin && state.selfId ? I.kinshipTerms(state.family.persons, state.selfId) : null;
+
     for (const node of state.tree.nodes) {
       const p = node.person;
       const cls =
         'node' + (p.sex === 'f' ? ' node--f' : p.sex === 'u' ? ' node--u' : '');
       const years = hideDates && I.isAlive(p) ? 'даты скрыты' : yearsOf(p);
-      const candle = I.isAlive(p) ? '' : '<span class="node__candle" title="умер(ла)">🕯</span>';
+      const age = settings.age && !hideDates ? I.ageNow(p) : null;
+      const yearsLine = [years, age !== null && age >= 0 ? age + ' ' + plural(age, 'год', 'года', 'лет') : '']
+        .filter(Boolean)
+        .join(' · ');
+      const candle =
+        settings.candle && !I.isAlive(p)
+          ? '<span class="node__candle" title="умер(ла)" data-tip="Человек умер">🕯</span>'
+          : '';
+      const kinLabel = kin && p.id !== state.selfId ? kin.get(p.id) || '' : '';
+      const progress = settings.progress ? completeness(p) : null;
+      const tip = [
+        nameOf(p),
+        yearsOf(p),
+        p.birthPlace ? 'родился(ась): ' + p.birthPlace : '',
+        settings.note && p.bio ? p.bio.slice(0, 160) : ''
+      ]
+        .filter(Boolean)
+        .join('\n');
+
       parts.push(
         '<div class="' + cls + '" data-id="' + attr(p.id) + '" tabindex="0" role="button"' +
-          ' aria-label="' + attr(nameOf(p)) + '"' +
+          ' aria-label="' + attr(nameOf(p)) + '" data-tip="' + attr(tip) + '"' +
           ' style="left:' + node.x + 'px;top:' + node.y + 'px;width:' + node.w + 'px;height:' + node.h + 'px">' +
           '<span class="node__quick">' +
-            '<button type="button" data-act="add-parent" title="Добавить родителя">↑</button>' +
-            '<button type="button" data-act="add-spouse" title="Добавить супруга">⚭</button>' +
-            '<button type="button" data-act="add-child" title="Добавить ребёнка">↓</button>' +
+            '<button type="button" data-act="add-parent" title="Добавить родителя" data-tip="Добавить родителя">↑</button>' +
+            '<button type="button" data-act="add-spouse" title="Добавить супруга" data-tip="Добавить супруга">⚭</button>' +
+            '<button type="button" data-act="add-child" title="Добавить ребёнка" data-tip="Добавить ребёнка">↓</button>' +
           '</span>' +
           '<span class="node__avatar">' + attr(initialsOf(p)) + '</span>' +
-          candle +
           '<span class="node__text">' +
             '<span class="node__name">' + attr(nameOf(p)) + '</span>' +
-            '<span class="node__years">' + attr(years) + '</span>' +
+            '<span class="node__years">' + attr(yearsLine) + '</span>' +
           '</span>' +
+          candle +
+          (kinLabel ? '<span class="node__kin">' + attr(kinLabel) + '</span>' : '') +
+          (progress !== null ? '<span class="node__progress"><i style="width:' + progress + '%"></i></span>' : '') +
+          '<button type="button" class="node__menu" data-menu="' + attr(p.id) +
+            '" aria-label="Действия" data-tip="Действия с человеком">⋯</button>' +
         '</div>'
       );
     }
     els.nodes.innerHTML = parts.join('');
+  }
+
+  /** Насколько заполнена карточка: 0–100. */
+  function completeness(person) {
+    const checks = [
+      !!String(person.first || '').trim(),
+      !!String(person.last || '').trim(),
+      person.sex === 'm' || person.sex === 'f',
+      !!I.parseDate(person.birth).year,
+      !!String(person.birthPlace || '').trim(),
+      !I.isAlive(person) || !!String(person.death || '').trim(),
+      !!String(person.bio || '').trim(),
+      (person.parents || []).length > 0,
+      (person.spouses || []).length > 0 || childrenOf(person.id).length > 0
+    ];
+    const filled = checks.filter(Boolean).length;
+    return Math.round((filled / checks.length) * 100);
   }
 
   function relatedIds(id) {
@@ -2363,6 +2410,158 @@
     if (state.section !== 'tree') renderSection();
   }
 
+  /* ── Меню карточки (три точки) ───────────────────────────────── */
+
+  function openCardMenu(personId, anchor) {
+    const person = personById(personId);
+    if (!person) return;
+    state.menuPersonId = personId;
+
+    const can = canEdit();
+    const items = [
+      { act: 'open', label: 'Подробнее' },
+      { act: 'add-parent', label: 'Добавить родителя', show: can },
+      { act: 'add-spouse', label: 'Добавить супруга', show: can },
+      { act: 'add-child', label: 'Добавить ребёнка', show: can },
+      { act: 'edit', label: 'Редактировать', show: can },
+      { act: 'main', label: 'Сделать главной персоной', show: can, tip: 'Родство будет считаться от него' },
+      { act: 'history', label: 'История изменений' },
+      { act: 'share', label: 'Поделиться карточкой', show: state.mode === 'remote' },
+      { act: 'delete', label: 'Удалить эту персону', show: can, danger: true }
+    ].filter((item) => item.show !== false);
+
+    els.cardMenu.innerHTML = items
+      .map(
+        (item) =>
+          '<button type="button" role="menuitem" class="card-menu__item' +
+          (item.danger ? ' card-menu__item--danger' : '') +
+          '" data-menu-act="' + item.act + '"' +
+          (item.tip ? ' data-tip="' + attr(item.tip) + '"' : '') + '>' + item.label + '</button>'
+      )
+      .join('');
+
+    els.cardMenu.hidden = false;
+    const rect = els.cardMenu.getBoundingClientRect();
+    const box = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null;
+    let left = box ? box.left : window.innerWidth / 2;
+    let top = box ? box.bottom + 6 : window.innerHeight / 2;
+    left = Math.max(8, Math.min(left, window.innerWidth - rect.width - 8));
+    top = Math.max(8, Math.min(top, window.innerHeight - rect.height - 8));
+    els.cardMenu.style.left = Math.round(left) + 'px';
+    els.cardMenu.style.top = Math.round(top) + 'px';
+  }
+
+  function closeCardMenu() {
+    els.cardMenu.hidden = true;
+    state.menuPersonId = null;
+  }
+
+  function runMenuAction(action) {
+    const id = state.menuPersonId;
+    closeCardMenu();
+    if (!id) return;
+    if (action === 'open') select(id);
+    else if (action === 'edit') openForm({ mode: 'edit', personId: id });
+    else if (action === 'add-parent' || action === 'add-spouse' || action === 'add-child') {
+      openForm({ mode: 'create', kind: action.replace('add-', ''), anchorId: id });
+    } else if (action === 'main') {
+      state.selfId = id;
+      try {
+        localStorage.setItem('drevo.self', id);
+      } catch (e) {
+        /* ignore */
+      }
+      render();
+      toast('Главная персона: ' + nameOf(personById(id)));
+    } else if (action === 'history') {
+      openSection('history');
+    } else if (action === 'share') {
+      shareCard(id);
+    } else if (action === 'delete') {
+      deletePerson(id);
+    }
+  }
+
+  /* ── Подсказки при наведении ────────────────────────────────── */
+
+  function bindTooltips() {
+    const tip = els.tip;
+    let current = null;
+
+    const hide = () => {
+      current = null;
+      tip.hidden = true;
+    };
+
+    const show = (element) => {
+      const text = element.getAttribute('data-tip');
+      if (!text) return;
+      if (current === element && !tip.hidden) return;
+      current = element;
+      tip.textContent = text;
+      tip.hidden = false;
+      const rect = element.getBoundingClientRect();
+      const width = tip.offsetWidth;
+      const height = tip.offsetHeight;
+      let left = rect.left + rect.width / 2 - width / 2;
+      let top = rect.bottom + 8;
+      if (top + height > window.innerHeight - 8) top = rect.top - height - 8;
+      left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+      top = Math.max(8, top);
+      tip.style.left = Math.round(left) + 'px';
+      tip.style.top = Math.round(top) + 'px';
+    };
+
+    document.addEventListener('pointerover', (event) => {
+      const element = event.target.closest('[data-tip]');
+      if (element) show(element);
+    });
+    document.addEventListener('pointerout', (event) => {
+      const element = event.target.closest('[data-tip]');
+      if (element && element === current) hide();
+    });
+    document.addEventListener('focusin', (event) => {
+      const element = event.target.closest('[data-tip]');
+      if (element) show(element);
+    });
+    document.addEventListener('focusout', hide);
+    window.addEventListener('scroll', hide, true);
+    window.addEventListener('resize', hide);
+    els.canvas.addEventListener('pointerdown', hide);
+  }
+
+  /* ── Настройки отображения ──────────────────────────────────── */
+
+  const SETTINGS_KEY = 'drevo.settings.v1';
+
+  function loadSettings() {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      for (const key of Object.keys(state.settings)) {
+        if (typeof data[key] === 'boolean') state.settings[key] = data[key];
+      }
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  function openSettings() {
+    for (const input of els.settingsModal.querySelectorAll('[data-setting]')) {
+      input.checked = !!state.settings[input.dataset.setting];
+    }
+    els.settingsModal.hidden = false;
+  }
+
   /* ── Тема ────────────────────────────────────────────────────── */
 
   function applyTheme(theme) {
@@ -2999,6 +3198,12 @@
         state.suppressClick = false;
         return;
       }
+      const menuBtn = event.target.closest('[data-menu]');
+      if (menuBtn) {
+        event.stopPropagation();
+        openCardMenu(menuBtn.dataset.menu, menuBtn);
+        return;
+      }
       const actionBtn = event.target.closest('button[data-act]');
       if (actionBtn) {
         event.stopPropagation();
@@ -3433,6 +3638,33 @@
       render({ fit: true });
     });
 
+    /* меню карточки и настройки */
+    els.cardMenu.addEventListener('click', (event) => {
+      const item = event.target.closest('[data-menu-act]');
+      if (item) runMenuAction(item.dataset.menuAct);
+    });
+
+    document.addEventListener('click', (event) => {
+      if (!els.cardMenu.hidden && !event.target.closest('#cardMenu') && !event.target.closest('[data-menu]')) {
+        closeCardMenu();
+      }
+    });
+
+    $('#btnSettings').addEventListener('click', openSettings);
+    $('#settingsClose').addEventListener('click', () => {
+      els.settingsModal.hidden = true;
+    });
+    els.settingsModal.addEventListener('click', (event) => {
+      if (event.target === els.settingsModal) els.settingsModal.hidden = true;
+    });
+    els.settingsModal.addEventListener('change', (event) => {
+      const input = event.target.closest('[data-setting]');
+      if (!input) return;
+      state.settings[input.dataset.setting] = !!input.checked;
+      saveSettings();
+      render();
+    });
+
     /* разделы: люди, статистика, календарь, проверка, деревья */
     els.rail.addEventListener('click', (event) => {
       const button = event.target.closest('[data-view]');
@@ -3580,6 +3812,9 @@
       if (event.key === 'Escape') {
         if (!els.shareModal.hidden) closeShare();
         else if (!els.storyModal.hidden) closeStoryForm();
+        else if (!els.eventModal.hidden) closeEventForm();
+        else if (!els.settingsModal.hidden) els.settingsModal.hidden = true;
+        else if (!els.cardMenu.hidden) closeCardMenu();
         else if (!els.recoveryModal.hidden) els.recoveryModal.hidden = true;
         else if (!els.accountMenu.hidden) els.accountMenu.hidden = true;
         else if (!els.modal.hidden) closeForm();
@@ -3720,6 +3955,8 @@
       state.selfId = null;
     }
     bindEvents();
+    loadSettings();
+    bindTooltips();
     applyMode();
     registerServiceWorker();
     boot();

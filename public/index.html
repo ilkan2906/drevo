@@ -45,11 +45,12 @@
     <span class="role role--badge" id="roleBadge" hidden></span>
 
     <button class="icon-btn" id="btnShare" hidden title="Доступ к древу и приглашения" aria-label="Доступ к древу">👥</button>
-    <button class="icon-btn" id="btnTheme" title="Светлая / тёмная тема" aria-label="Тема">◐</button>
-    <button class="icon-btn" id="btnFit" title="Показать всё дерево" aria-label="Показать всё дерево">⤢</button>
-    <button class="icon-btn" id="btnExport" title="Скачать дерево в JSON" aria-label="Экспорт">⭳</button>
-    <button class="icon-btn" id="btnImport" title="Загрузить дерево из JSON" aria-label="Импорт">⭱</button>
-    <button class="icon-btn" id="btnReset" title="Загрузить пример семьи" aria-label="Пример семьи">⟲</button>
+    <button class="icon-btn" id="btnTheme" title="Светлая / тёмная тема" aria-label="Тема" data-tip="Тема: светлая или тёмная">◐</button>
+    <button class="icon-btn" id="btnSettings" title="Настройки отображения" aria-label="Настройки отображения" data-tip="Настройки карточек и древа">⚙</button>
+    <button class="icon-btn" id="btnFit" title="Показать всё дерево" aria-label="Показать всё дерево" data-tip="Показать всё дерево">⤢</button>
+    <button class="icon-btn" id="btnExport" title="Скачать дерево в JSON" aria-label="Экспорт" data-tip="Скачать JSON">⭳</button>
+    <button class="icon-btn" id="btnImport" title="Загрузить дерево из JSON" aria-label="Импорт" data-tip="Загрузить JSON">⭱</button>
+    <button class="icon-btn" id="btnReset" title="Загрузить пример семьи" aria-label="Пример семьи" data-tip="Пример семьи">⟲</button>
 
     <button class="account" id="btnAccount" hidden aria-label="Аккаунт">
       <span class="account__avatar" id="accountAvatar">?</span>
@@ -67,16 +68,16 @@
 
 <main class="layout">
   <nav class="rail" id="rail" aria-label="Разделы">
-    <button class="rail__btn is-active" data-view="tree" title="Древо" aria-label="Древо">🌳<span>Древо</span></button>
-    <button class="rail__btn" data-view="people" title="Люди" aria-label="Люди">👤<span>Люди</span></button>
-    <button class="rail__btn" data-view="stats" title="Статистика" aria-label="Статистика">📊<span>Статистика</span></button>
-    <button class="rail__btn" data-view="calendar" title="Календарь" aria-label="Календарь">📅<span>Календарь</span></button>
-    <button class="rail__btn" data-view="places" title="Места" aria-label="Места">🗺<span>Места</span></button>
-    <button class="rail__btn" data-view="stories" title="Истории" aria-label="Истории">📖<span>Истории</span></button>
-    <button class="rail__btn" data-view="timeline" title="Хронология" aria-label="Хронология">🕰<span>Хронология</span></button>
-    <button class="rail__btn" data-view="check" title="Проверка древа" aria-label="Проверка древа">✅<span>Проверка</span></button>
-    <button class="rail__btn" data-view="history" title="История изменений" aria-label="История изменений">🕘<span>История</span></button>
-    <button class="rail__btn" data-view="trees" title="Мои деревья" aria-label="Мои деревья">🗂<span>Деревья</span></button>
+    <button class="rail__btn is-active" data-view="tree" title="Древо" aria-label="Древо" data-tip="Древо: карточки и связи">🌳<span>Древо</span></button>
+    <button class="rail__btn" data-view="people" title="Люди" aria-label="Люди" data-tip="Список всех людей">👤<span>Люди</span></button>
+    <button class="rail__btn" data-view="stats" title="Статистика" aria-label="Статистика" data-tip="Статистика древа">📊<span>Статистика</span></button>
+    <button class="rail__btn" data-view="calendar" title="Календарь" aria-label="Календарь" data-tip="Дни рождения и памятные даты">📅<span>Календарь</span></button>
+    <button class="rail__btn" data-view="places" title="Места" aria-label="Места" data-tip="Места на карте">🗺<span>Места</span></button>
+    <button class="rail__btn" data-view="stories" title="Истории" aria-label="Истории" data-tip="Семейные истории">📖<span>Истории</span></button>
+    <button class="rail__btn" data-view="timeline" title="Хронология" aria-label="Хронология" data-tip="Хронология событий">🕰<span>Хронология</span></button>
+    <button class="rail__btn" data-view="check" title="Проверка древа" aria-label="Проверка древа" data-tip="Проверка данных древа">✅<span>Проверка</span></button>
+    <button class="rail__btn" data-view="history" title="История изменений" aria-label="История изменений" data-tip="История версий и корзина">🕘<span>История</span></button>
+    <button class="rail__btn" data-view="trees" title="Мои деревья" aria-label="Мои деревья" data-tip="Мои древа">🗂<span>Деревья</span></button>
   </nav>
 
   <section class="canvas" id="canvas">
@@ -99,11 +100,11 @@
     </div>
 
     <div class="zoombar">
-      <button class="icon-btn" data-zoom="in" title="Приблизить" aria-label="Приблизить">＋</button>
-      <button class="icon-btn" data-zoom="out" title="Отдалить" aria-label="Отдалить">−</button>
-      <button class="icon-btn" data-zoom="fit" title="Показать всё" aria-label="Показать всё">⤢</button>
-      <button class="icon-btn" id="btnPrint" title="Печать / PDF" aria-label="Печать">🖨</button>
-      <button class="icon-btn" id="btnSvg" title="Скачать дерево в SVG" aria-label="Скачать SVG">⭳</button>
+      <button class="icon-btn" data-zoom="in" title="Приблизить" aria-label="Приблизить" data-tip="Приблизить">＋</button>
+      <button class="icon-btn" data-zoom="out" title="Отдалить" aria-label="Отдалить" data-tip="Отдалить">−</button>
+      <button class="icon-btn" data-zoom="fit" title="Показать всё" aria-label="Показать всё" data-tip="Всё дерево в экран">⤢</button>
+      <button class="icon-btn" id="btnPrint" title="Печать / PDF" aria-label="Печать" data-tip="Печать на A4 или PDF">🖨</button>
+      <button class="icon-btn" id="btnSvg" title="Скачать дерево в SVG" aria-label="Скачать SVG" data-tip="Скачать SVG">⭳</button>
     </div>
 
     <p class="hint">Колесо мыши — масштаб · перетаскивание — сдвиг · двойной клик по фону — новый человек</p>
@@ -387,6 +388,27 @@
 </div>
 
 <section class="public-card" id="publicCard" hidden></section>
+
+<div class="card-menu" id="cardMenu" hidden role="menu" aria-label="Действия с человеком"></div>
+
+<div class="modal" id="settingsModal" hidden>
+  <div class="dialog dialog--settings">
+    <h2 class="dialog__title">Настройки отображения</h2>
+    <p class="dialog__hint">Это только для вас — на других участников древа не влияет.</p>
+    <div class="settings">
+      <label class="settings__row"><span>Свеча у умерших</span><input type="checkbox" data-setting="candle"></label>
+      <label class="settings__row"><span>Возраст на карточке</span><input type="checkbox" data-setting="age"></label>
+      <label class="settings__row"><span>Кем приходится на карточке</span><input type="checkbox" data-setting="kin"></label>
+      <label class="settings__row"><span>Начало биографии на карточке</span><input type="checkbox" data-setting="note"></label>
+      <label class="settings__row"><span>Прогресс заполнения</span><input type="checkbox" data-setting="progress"></label>
+    </div>
+    <div class="dialog__actions">
+      <button type="button" class="btn btn--primary" id="settingsClose">Готово</button>
+    </div>
+  </div>
+</div>
+
+<div class="tip" id="tip" hidden></div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="importFile" accept="application/json,.json" hidden>
