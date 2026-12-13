@@ -78,6 +78,7 @@
     authSwitch: $('#authSwitch'),
     authSwitchText: $('#authSwitchText'),
     authForgot: $('#authForgot'),
+  authResend: $('#authResend'),
     nameField: $('#nameField'),
     inviteBanner: $('#inviteBanner'),
 
@@ -137,6 +138,16 @@
   exportModal: $('#exportModal'),
   exportTabs: $('#exportTabs'),
   exportList: $('#exportList'),
+  mailModal: $('#mailModal'),
+  mailProvider: $('#mailProvider'),
+  mailService: $('#mailService'),
+  mailTemplate: $('#mailTemplate'),
+  mailPublic: $('#mailPublic'),
+  mailResendKey: $('#mailResendKey'),
+  mailFrom: $('#mailFrom'),
+  mailDigest: $('#mailDigest'),
+  mailPreview: $('#mailPreview'),
+  mailRecipients: $('#mailRecipients'),
   backupModal: $('#backupModal'),
   backupList: $('#backupList'),
   bioText: $('#bioText'),
@@ -2309,6 +2320,175 @@
   }
 
 
+
+  /* ── Письма: настройки, отправка, дайджест ───────────────────── */
+
+  const MAIL_KEY = 'drevo.mail.v1';
+
+  function loadMail() {
+    state.mail = { provider: '', serviceId: '', templateId: '', publicKey: '', apiKey: '', from: '', digest: false, lastSent: 0 };
+    try {
+      const raw = localStorage.getItem(MAIL_KEY);
+      if (raw) state.mail = Object.assign(state.mail, JSON.parse(raw));
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  function saveMail() {
+    try {
+      localStorage.setItem(MAIL_KEY, JSON.stringify(state.mail));
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  function mailReady() {
+    const mail = state.mail || {};
+    if (mail.provider === 'emailjs') return !!(mail.serviceId && mail.templateId && mail.publicKey);
+    if (mail.provider === 'resend') return !!(mail.apiKey && mail.from);
+    return false;
+  }
+
+  async function sendEmail(message) {
+    const mail = state.mail || {};
+    if (!mailReady()) throw new Error('Почтовый сервис не настроен');
+
+    if (mail.provider === 'emailjs') {
+      const response = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          service_id: mail.serviceId,
+          template_id: mail.templateId,
+          user_id: mail.publicKey,
+          template_params: {
+            to_email: message.to,
+            subject: message.subject,
+            message: message.text
+          }
+        })
+      });
+      if (!response.ok) throw new Error('EmailJS: ' + (await response.text()).slice(0, 200));
+      return true;
+    }
+
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + mail.apiKey
+      },
+      body: JSON.stringify({ from: mail.from, to: [message.to], subject: message.subject, text: message.text })
+    });
+    if (!response.ok) throw new Error('Resend: ' + (await response.text()).slice(0, 200));
+    return true;
+  }
+
+  function openMail() {
+    const mail = state.mail || {};
+    els.mailProvider.value = mail.provider || '';
+    els.mailService.value = mail.serviceId || '';
+    els.mailTemplate.value = mail.templateId || '';
+    els.mailPublic.value = mail.publicKey || '';
+    els.mailResendKey.value = mail.apiKey || '';
+    els.mailFrom.value = mail.from || '';
+    els.mailDigest.checked = !!mail.digest;
+    syncMailFields();
+    updateMailPreview();
+    els.mailModal.hidden = false;
+  }
+
+  function syncMailFields() {
+    const provider = els.mailProvider.value;
+    for (const block of els.mailModal.querySelectorAll('[data-mail-provider]')) {
+      block.hidden = block.dataset.mailProvider !== provider;
+    }
+  }
+
+  function collectMail() {
+    const mail = {
+      provider: els.mailProvider.value,
+      serviceId: els.mailService.value.trim(),
+      templateId: els.mailTemplate.value.trim(),
+      publicKey: els.mailPublic.value.trim(),
+      apiKey: els.mailResendKey.value.trim(),
+      from: els.mailFrom.value.trim(),
+      digest: els.mailDigest.checked,
+      lastSent: (state.mail && state.mail.lastSent) || 0
+    };
+    state.mail = mail;
+    saveMail();
+    return mail;
+  }
+
+  function digestItems() {
+    return I.upcoming(state.family.persons, {
+      days: 30,
+      events: state.events || []
+    });
+  }
+
+  function digestRecipients() {
+    const list = (state.members || [])
+      .map((member) => member.email)
+      .filter((email) => email && String(email).indexOf('@') !== -1);
+    const mine = state.user && state.user.email;
+    return Array.from(new Set(mine ? list.concat([mine]) : list));
+  }
+
+  function updateMailPreview() {
+    const text = I.digestText(digestItems(), { title: state.family.title || 'Семейное древо' });
+    if (els.mailPreview) els.mailPreview.value = text;
+    const recipients = digestRecipients();
+    if (els.mailRecipients) {
+      els.mailRecipients.textContent = recipients.length
+        ? 'Получатели: ' + recipients.join(', ')
+        : 'Получателей нет — пригласите родных с почтой.';
+    }
+  }
+
+  async function sendDigest(manual) {
+    if (!mailReady()) {
+      if (manual) {
+        toast('Сначала подключите почтовый сервис и сохраните настройки');
+        openMail();
+      }
+      return false;
+    }
+    const items = digestItems();
+    const recipients = digestRecipients();
+    if (!recipients.length) {
+      if (manual) toast('Некому отправлять — нет участников с почтой');
+      return false;
+    }
+    const text = I.digestText(items, { title: state.family.title || 'Семейное древо' });
+    let sent = 0;
+    for (const email of recipients) {
+      try {
+        await sendEmail({ to: email, subject: 'Дни рождения семьи — ' + (state.family.title || 'древо'), text: text });
+        sent += 1;
+      } catch (error) {
+        if (manual) toast(error.message);
+      }
+    }
+    if (sent) {
+      state.mail.lastSent = Date.now();
+      saveMail();
+      toast(manual ? 'Дайджест отправлен: ' + sent : 'Дайджест недели отправлен родным');
+    }
+    return sent > 0;
+  }
+
+  function maybeWeeklyDigest() {
+    const mail = state.mail || {};
+    if (!mail.digest || !mailReady()) return;
+    if (state.mode !== 'remote' || state.role !== 'owner') return;
+    const week = 7 * 24 * 60 * 60 * 1000;
+    if (Date.now() - (mail.lastSent || 0) < week) return;
+    sendDigest(false);
+  }
+
   /* ── Резервные копии в облаке ────────────────────────────────── */
 
   async function createBackupNow() {
@@ -4407,8 +4587,10 @@
         updateAuthUi();
         els.authError.classList.add('is-info');
         els.authError.textContent =
-          'Аккаунт создан. Мы отправили письмо на ' + email + ' — подтвердите адрес и войдите.';
+          'Аккаунт создан. Мы отправили письмо на ' + email + ' — подтвердите адрес и войдите. Письма от Supabase иногда попадают в «Спам».';
         els.authError.hidden = false;
+        els.authResend.hidden = false;
+        els.authResend.dataset.email = email;
         return;
       }
 
@@ -4521,6 +4703,7 @@
       renderTreeSwitcher();
       render({ fit: true });
       setSaveStatus('Сохранено', 'ok');
+      setTimeout(maybeWeeklyDigest, 1500);
       loadExtras();
       return true;
     } catch (error) {
@@ -4761,6 +4944,25 @@
       els.inviteUrl.value = result.url;
       els.inviteLink.hidden = false;
       const copied = await copyText(result.url);
+      if (mailReady()) {
+        const inviter = (state.user && state.user.name) || (state.user && state.user.email) || 'родственник';
+        const roleText = els.inviteRole.value === 'editor' ? 'с правом редактирования' : 'с правом просмотра';
+        try {
+          await sendEmail({
+            to: email,
+            subject: 'Приглашение в древо «' + (state.family.title || 'семья') + '»',
+            text:
+              'Здравствуйте!\n\n' + inviter + ' приглашает вас в семейное древо «' +
+              (state.family.title || 'семья') + '» ' + roleText + '.\n\n' +
+              'Ссылка действует 7 дней:\n' + result.url + '\n\n' +
+              'Если ссылка не открывается, скопируйте её в браузер.'
+          });
+          toast('Приглашение отправлено на ' + email);
+          return;
+        } catch (error) {
+          toast('Письмо не ушло: ' + error.message + ' — открываю почтовую программу');
+        }
+      }
       window.location.href = inviteMailLink(email, result.url, els.inviteRole.value);
       toast(copied ? 'Ссылка скопирована, письмо открыто в почтовой программе' : 'Письмо открыто в почтовой программе');
     } catch (error) {
@@ -5062,6 +5264,20 @@
     els.authSwitch.addEventListener('click', () => {
       state.authTab = state.authTab === 'register' ? 'login' : state.authTab === 'recover' ? 'login' : 'register';
       updateAuthUi();
+    });
+
+    els.authResend.addEventListener('click', async () => {
+      const email = els.authResend.dataset.email || els.authForm.elements.email.value.trim();
+      if (!email) return;
+      try {
+        await Api.resendConfirmation(email);
+        els.authError.classList.add('is-info');
+        els.authError.textContent = 'Письмо отправлено повторно на ' + email + '. Проверьте «Спам».';
+        els.authError.hidden = false;
+      } catch (error) {
+        els.authError.textContent = error.message;
+        els.authError.hidden = false;
+      }
     });
 
     els.authForgot.addEventListener('click', () => {
@@ -5542,6 +5758,45 @@
     });
     $('#exportClose').addEventListener('click', closeExport);
     $('#backupClose').addEventListener('click', () => { els.backupModal.hidden = true; });
+    $('#btnMailSettings').addEventListener('click', () => {
+      els.accountMenu.hidden = true;
+      openMail();
+    });
+    $('#mailClose').addEventListener('click', () => { els.mailModal.hidden = true; });
+    els.mailProvider.addEventListener('change', syncMailFields);
+    els.mailDigest.addEventListener('change', () => {
+      collectMail();
+      if (els.mailDigest.checked) {
+        toast('Дайджест будет отправляться раз в неделю при вашем входе');
+      }
+    });
+    $('#mailSave').addEventListener('click', () => {
+      collectMail();
+      toast(mailReady() ? 'Настройки почты сохранены' : 'Сохранено: письма будут открываться в почтовой программе');
+      els.mailModal.hidden = true;
+    });
+    $('#mailTest').addEventListener('click', async () => {
+      collectMail();
+      if (!mailReady()) {
+        toast('Заполните данные сервиса');
+        return;
+      }
+      const to = (state.user && state.user.email) || '';
+      if (!to) {
+        toast('Не знаю вашу почту');
+        return;
+      }
+      try {
+        await sendEmail({ to: to, subject: 'Проверка писем — Древо семьи', text: 'Это тестовое письмо. Если вы его видите, рассылка настроена.' });
+        toast('Тестовое письмо отправлено на ' + to);
+      } catch (error) {
+        toast(error.message);
+      }
+    });
+    $('#mailDigestSend').addEventListener('click', () => {
+      collectMail();
+      sendDigest(true);
+    });
     els.backupList.addEventListener('click', (event) => {
       const button = event.target.closest('[data-backup-restore]');
       if (button) restoreBackup(button.dataset.backupRestore).catch((error) => toast(error.message));
@@ -5739,6 +5994,7 @@
     }
     bindEvents();
     loadSettings();
+    loadMail();
     bindTooltips();
     applyMode();
     registerServiceWorker();

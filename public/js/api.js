@@ -413,6 +413,12 @@
 
   /* ── Восстановление пароля ──────────────────────────────────── */
 
+  async function resendConfirmation(email) {
+    const { response, data } = await rawPost('/auth/v1/resend', { type: 'signup', email: email });
+    if (!response.ok) throw new ApiError(response.status, (data && (data.msg || data.message)) || 'Не удалось отправить письмо');
+    return { ok: true };
+  }
+
   async function recover(email) {
     const { response, data } = await rawPost('/auth/v1/recover', { email: email });
     if (!response.ok) throw authError(response.status, data);
@@ -708,6 +714,7 @@
     inviteInfo: inviteInfo,
     acceptInvite: acceptInvite,
     recover: recover,
+    resendConfirmation: resendConfirmation,
     updatePassword: updatePassword,
     acceptRecoveryLink: acceptRecoveryLink,
     stories: stories,

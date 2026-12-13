@@ -2728,3 +2728,21 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .export-item--static { cursor: default; }
 .export-item--static:hover { border-color: var(--line); background: var(--surface); }
 .export-item--static .btn { margin-left: auto; }
+
+.mail-body { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 10px; max-height: 72vh; overflow: auto; }
+.mail-fields { display: flex; flex-direction: column; gap: 8px; }
+.mail-fields[hidden] { display: none; }
+.mail-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.mail-sep { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+.mail-preview {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  resize: vertical;
+}

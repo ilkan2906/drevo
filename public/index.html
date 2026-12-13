@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="css/styles.css?v=20261213c">
+<link rel="stylesheet" href="css/styles.css?v=20261213d">
 </head>
 <body>
 
@@ -61,6 +61,8 @@
     <p class="account-menu__name" id="accountName">—</p>
     <p class="account-menu__email" id="accountEmail">—</p>
     <button type="button" class="btn btn--block" id="btnBackup">Скачать резервную копию</button>
+    <button type="button" class="btn btn--block" id="btnMailSettings">Письма и рассылка</button>
+
     <button type="button" class="btn btn--block" id="btnLogout">Выйти</button>
     <p class="account-menu__hint">Пароль хранится в виде хеша, древо видят только приглашённые.</p>
   </div>
@@ -143,6 +145,57 @@
 </main>
 
 <!-- Карточка человека: создать / изменить -->
+<!-- Письма и рассылка -->
+<div class="modal" id="mailModal" hidden>
+  <div class="dialog dialog--export">
+    <div class="export-head">
+      <h2 class="export-title">Письма и рассылка</h2>
+      <button type="button" class="icon-btn" id="mailClose" aria-label="Закрыть">×</button>
+    </div>
+    <div class="mail-body">
+      <p class="dialog__hint">Подтверждение почты приходит от Supabase. Для приглашений и дайджеста подключите бесплатный сервис рассылки — ключи хранятся только в этом браузере.</p>
+
+      <label class="field">
+        <span>Сервис отправки</span>
+        <select id="mailProvider">
+          <option value="emailjs">EmailJS (200 писем в месяц бесплатно)</option>
+          <option value="resend">Resend (100 писем в день бесплатно)</option>
+          <option value="">Не подключать — открывать почтовую программу</option>
+        </select>
+      </label>
+
+      <div class="mail-fields" data-mail-provider="emailjs">
+        <label class="field"><span>Service ID</span><input id="mailService" placeholder="service_xxxxxxx" autocomplete="off"></label>
+        <label class="field"><span>Template ID</span><input id="mailTemplate" placeholder="template_xxxxxxx" autocomplete="off"></label>
+        <label class="field"><span>Public key</span><input id="mailPublic" placeholder="public_xxxxxxxxxxxx" autocomplete="off"></label>
+      </div>
+
+      <div class="mail-fields" data-mail-provider="resend">
+        <label class="field"><span>API key</span><input id="mailResendKey" placeholder="re_xxxxxxxxxxxx" autocomplete="off"></label>
+        <label class="field"><span>От кого</span><input id="mailFrom" placeholder="Древо &lt;drevo@ваш-домен.ru&gt;" autocomplete="off"></label>
+      </div>
+
+      <div class="mail-actions">
+        <button type="button" class="btn" id="mailTest">Отправить тестовое письмо</button>
+        <button type="button" class="btn btn--primary" id="mailSave">Сохранить</button>
+      </div>
+
+      <hr class="mail-sep">
+
+      <h3 class="share-title">Дайджест дней рождения</h3>
+      <label class="field field--check">
+        <input type="checkbox" id="mailDigest">
+        <span>Отправлять раз в неделю при входе (ближайшие 30 дней)</span>
+      </label>
+      <p class="dialog__hint" id="mailRecipients">Получатели: участники древа с почтой.</p>
+      <textarea class="mail-preview" id="mailPreview" rows="7" readonly></textarea>
+      <div class="mail-actions">
+        <button type="button" class="btn btn--primary" id="mailDigestSend">Отправить дайджест сейчас</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Резервные копии в облаке -->
 <div class="modal" id="backupModal" hidden>
   <div class="dialog dialog--export">
@@ -522,6 +575,7 @@
       <p class="dialog__error" id="authError" hidden></p>
       <button type="submit" class="btn btn--primary btn--block" id="authSubmit">Войти</button>
       <button type="button" class="link-btn auth-forgot" id="authForgot">Забыли пароль?</button>
+      <button type="button" class="link-btn auth-forgot" id="authResend" hidden>Отправить письмо с подтверждением ещё раз</button>
     </form>
 
     <p class="screen__switch">
@@ -659,12 +713,12 @@
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 <input type="file" id="gedFile" accept=".ged,text/plain" hidden>
 
-<script src="js/demo-data.js?v=20261213c"></script>
-<script src="js/layout.js?v=20261213c"></script>
-<script src="js/insights.js?v=20261213c"></script>
-<script src="js/gedcom.js?v=20261213c"></script>
-<script src="js/config.js?v=20261213c"></script>
-<script src="js/api.js?v=20261213c"></script>
-<script src="js/app.js?v=20261213c"></script>
+<script src="js/demo-data.js?v=20261213d"></script>
+<script src="js/layout.js?v=20261213d"></script>
+<script src="js/insights.js?v=20261213d"></script>
+<script src="js/gedcom.js?v=20261213d"></script>
+<script src="js/config.js?v=20261213d"></script>
+<script src="js/api.js?v=20261213d"></script>
+<script src="js/app.js?v=20261213d"></script>
 </body>
 </html>

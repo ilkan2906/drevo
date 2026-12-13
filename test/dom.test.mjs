@@ -194,5 +194,15 @@ check('офлайн-черновик', /saveDraft\(/.test(app) && /takeDraft\(/.
 check('Excel-выгрузка', /function downloadXls/.test(app));
 check('источники: добавление и удаление', /id="sourceAdd"/.test(html) && /source_add/.test(read('public/js/api.js')));
 
+
+/* письма: подтверждение, приглашения, дайджест */
+check('окно «Письма и рассылка» есть', html.includes('id="mailModal"') && html.includes('btnMailSettings'));
+check('провайдеры почты переключаются', html.includes('data-mail-provider="emailjs"') && /syncMailFields/.test(app));
+check('отправка письма реализована', /async function sendEmail/.test(app) && /api\.emailjs\.com/.test(app));
+check('приглашение уходит письмом при настройке', /mailReady\(\)[\s\S]{0,400}sendEmail/.test(app));
+check('дайджест считается и отправляется', /function digestItems/.test(app) && /function sendDigest/.test(app));
+check('повторное письмо подтверждения', /resendConfirmation/.test(read('public/js/api.js')) && html.includes('id="authResend"'));
+check('автоотправка дайджеста раз в неделю', /maybeWeeklyDigest/.test(app));
+
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
 process.exit(failed ? 1 : 0);

@@ -1083,6 +1083,86 @@
     return parts.join('');
   }
 
+
+  /* ── Ближайшие даты: дни рождения и годовщины ────────────────── */
+
+  /**
+   * События в ближайшие days дней.
+   * opts.today — Date для тестов; opts.events — [{kind:'marriage', date, personId, place}].
+   */
+  function upcoming(persons, opts) {
+    const options = opts || {};
+    const days = Number(options.days) || 30;
+    const today = options.today instanceof Date ? options.today : new Date();
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const result = [];
+
+    const push = (kind, person, date, extra) => {
+      if (!date || !date.month || !date.day) return;
+      for (let yearOffset = 0; yearOffset <= 1; yearOffset += 1) {
+        const year = start.getFullYear() + yearOffset;
+        const when = new Date(year, date.month - 1, date.day);
+        const diff = Math.round((when - start) / 86400000);
+        if (diff < 0 || diff > days) continue;
+        result.push({
+          kind: kind,
+          personId: person.id,
+          name: [person.first, person.last].filter(Boolean).join(' ') || 'Без имени',
+          day: date.day,
+          month: date.month,
+          year: date.year || null,
+          date: when,
+          daysLeft: diff,
+          age: date.year ? year - date.year : null,
+          place: (extra && extra.place) || '',
+          title: (extra && extra.title) || ''
+        });
+        break;
+      }
+    };
+
+    for (const person of persons || []) {
+      const birth = parseDate(person.birth);
+      if (birth.year || birth.month) {
+        push(isAlive(person) ? 'birthday' : 'memory', person, { month: birth.month, day: birth.day, year: birth.year });
+      }
+    }
+
+    for (const event of options.events || []) {
+      if (event.kind !== 'marriage' && event.kind !== 'wedding') continue;
+      const person = (persons || []).find((item) => item.id === event.personId);
+      if (!person) continue;
+      const parsed = parseDate(event.date);
+      push('anniversary', person, { month: parsed.month, day: parsed.day, year: parsed.year }, {
+        place: event.place,
+        title: 'Годовщина свадьбы'
+      });
+    }
+
+    return result.sort((a, b) => a.daysLeft - b.daysLeft || a.name.localeCompare(b.name, 'ru'));
+  }
+
+  /** Текст дайджеста: «12 марта — День рождения Анны (45 лет)». */
+  function digestText(items, options) {
+    const opts = options || {};
+    const months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+    const title = opts.title || 'Семейное древо';
+    if (!items || !items.length) {
+      return 'В ближайшие дни в семье нет дней рождения и годовщин — «' + title + '».';
+    }
+    const lines = items.map((item) => {
+      const day = item.day + ' ' + months[(item.month || 1) - 1];
+      if (item.kind === 'birthday') {
+        return day + ' — день рождения: ' + item.name + (item.age && item.age > 0 ? ' (' + item.age + ')' : '');
+      }
+      if (item.kind === 'anniversary') {
+        return day + ' — годовщина свадьбы: ' + item.name;
+      }
+      return day + ' — день памяти: ' + item.name;
+    });
+    return 'Ближайшие даты — «' + title + '»:\n\n' + lines.join('\n') + '\n\nХорошего дня!';
+  }
+
   global.DrevoInsights = {
     MONTHS: MONTHS,
     parseDate: parseDate,
@@ -1109,6 +1189,8 @@
     mergePersons: mergePersons,
     treeToSvg: treeToSvg,
     treeFilterIds: treeFilterIds,
-    radialSvg: radialSvg
+    radialSvg: radialSvg,
+    upcoming: upcoming,
+    digestText: digestText
   };
 })(typeof window !== 'undefined' ? window : globalThis);

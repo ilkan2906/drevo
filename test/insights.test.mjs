@@ -250,5 +250,33 @@ check('«неизвестно» не считается умершим', I.isAli
 check('подписи статуса', I.lifeLabel({ id: 'a' }) === 'жив(а)' && I.lifeLabel({ id: 'd', lifeStatus: 'dead' }) === 'умер(ла)' && I.lifeLabel({ id: 'e', lifeStatus: 'unknown' }) === 'неизвестно');
 
 console.log('');
+
+/* ── ближайшие даты и дайджест ───────────────────────────────── */
+const today = new Date(2026, 2, 1); // 1 марта 2026
+const upcomingPersons = [
+  { id: 'a', first: 'Анна', last: 'Иванова', birth: '12.03.1985' },
+  { id: 'b', first: 'Борис', last: 'Петров', birth: '20.03.1950', death: '01.01.2000' },
+  { id: 'c', first: 'Вера', last: 'Сидорова', birth: '01.05.1990' },
+  { id: 'd', first: 'Глеб', last: 'Бездаты' }
+];
+const near = I.upcoming(upcomingPersons, { days: 30, today: today });
+check('ближайшие даты найдены', near.length === 2, JSON.stringify(near.map((x) => x.name)));
+check('день рождения с возрастом', near.some((x) => x.kind === 'birthday' && x.name.indexOf('Анна') !== -1 && x.age === 41));
+check('умерший — день памяти', near.some((x) => x.kind === 'memory' && x.name.indexOf('Борис') !== -1));
+check('далёкая дата не попала', !near.some((x) => x.name.indexOf('Вера') !== -1));
+check('человек без даты не попал', !near.some((x) => x.name.indexOf('Глеб') !== -1));
+check('сортировка по близости', near[0].daysLeft <= near[1].daysLeft);
+
+const anniversary = I.upcoming(upcomingPersons, {
+  days: 30,
+  today: today,
+  events: [{ kind: 'marriage', date: '15.03.2010', personId: 'a', place: 'Казань' }]
+});
+check('годовщина свадьбы в списке', anniversary.some((x) => x.kind === 'anniversary'));
+
+const digest = I.digestText(near, { title: 'Ивановы' });
+check('дайджест содержит дату и имя', digest.indexOf('12 марта') !== -1 && digest.indexOf('Анна') !== -1);
+check('пустой дайджест без ошибок', I.digestText([]).length > 10);
+
 console.log('\nПроверок пройдено: ' + passed + (failed ? ', провалено: ' + failed : ''));
 process.exit(failed ? 1 : 0);
