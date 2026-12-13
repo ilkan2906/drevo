@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="css/styles.css?v=20261213b">
+<link rel="stylesheet" href="css/styles.css?v=20261213c">
 </head>
 <body>
 
@@ -77,6 +77,7 @@
     <button class="rail__btn" data-view="timeline" title="Хронология" aria-label="Хронология" data-tip="Хронология событий">🕰<span>Хронология</span></button>
     <button class="rail__btn" data-view="check" title="Проверка древа" aria-label="Проверка древа" data-tip="Проверка данных древа">✅<span>Проверка</span></button>
     <button class="rail__btn" data-view="history" title="История изменений" aria-label="История изменений" data-tip="История версий и корзина">🕘<span>История</span></button>
+    <button class="rail__btn" data-view="pending" title="Правки" aria-label="Правки" data-tip="Правки редакторов на подтверждение" hidden>✋<span>Правки</span></button>
     <button class="rail__btn" data-view="trees" title="Мои деревья" aria-label="Мои деревья" data-tip="Мои древа">🗂<span>Деревья</span></button>
   </nav>
 
@@ -142,6 +143,17 @@
 </main>
 
 <!-- Карточка человека: создать / изменить -->
+<!-- Резервные копии в облаке -->
+<div class="modal" id="backupModal" hidden>
+  <div class="dialog dialog--export">
+    <div class="export-head">
+      <h2 class="export-title">Копии в облаке</h2>
+      <button type="button" class="icon-btn" id="backupClose" aria-label="Закрыть">×</button>
+    </div>
+    <div class="export-list" id="backupList"></div>
+  </div>
+</div>
+
 <!-- Экспорт и печать -->
 <div class="modal" id="exportModal" hidden>
   <div class="dialog dialog--export">
@@ -156,40 +168,6 @@
       <button type="button" class="export-tab" data-export-tab="reports">Отчёты</button>
     </div>
     <div class="export-list" id="exportList"></div>
-  </div>
-</div>
-
-<!-- Окно биографии -->
-<div class="modal" id="bioModal" hidden>
-  <div class="bio-win">
-    <div class="bio-win__intro">
-      <h2 class="bio-win__title">Биографическая информация</h2>
-      <ul class="bio-win__list">
-        <li>Добавляйте информацию про родственника: заметки про жизнь, работу, события.</li>
-        <li>Пишите свободно — текст виден всем, у кого есть доступ к древу.</li>
-        <li>Списки и выделения делаются кнопками на панели.</li>
-      </ul>
-      <button type="button" class="btn btn--primary bio-win__start" id="bioStart">Заполнить биографию</button>
-    </div>
-    <div class="bio-win__editor">
-      <input class="bio-win__heading" id="bioTitle" maxlength="120" placeholder="Биография моей прабабушки" aria-label="Заголовок биографии">
-      <div class="bio-win__toolbar" id="bioToolbar">
-        <button type="button" data-bio-cmd="bold" title="Жирный текст" data-tip="Жирный"><b>B</b></button>
-        <button type="button" data-bio-cmd="italic" title="Курсив" data-tip="Курсив"><i>I</i></button>
-        <button type="button" data-bio-cmd="list" title="Список" data-tip="Пункт списка">•</button>
-        <button type="button" data-bio-cmd="para" title="Новый абзац" data-tip="Новый абзац">＋</button>
-      </div>
-      <textarea class="bio-win__text" id="bioText" maxlength="5000" placeholder="Начните вводить текст…"></textarea>
-      <div class="bio-win__upload">
-        <span>⬆ Загрузите или перетащите файл в эту область</span>
-        <em>фото и документы появятся позже</em>
-      </div>
-      <div class="bio-win__count" id="bioCount">0 / 5000</div>
-    </div>
-    <div class="bio-win__footer">
-      <button type="button" class="btn" id="bioCancel">Отмена</button>
-      <button type="button" class="btn btn--primary" id="bioSave">Сохранить</button>
-    </div>
   </div>
 </div>
 
@@ -265,6 +243,13 @@
         <button type="button" class="icon-btn editor__close" id="btnCancelTop" aria-label="Закрыть без сохранения">×</button>
       </header>
       <p class="dialog__hint" id="linkHint"></p>
+
+      <nav class="editor__tabs" id="editorTabs">
+        <button type="button" class="editor__tab is-active" data-editor-tab="main">Основное</button>
+        <button type="button" class="editor__tab" data-editor-tab="bio">Биография</button>
+        <button type="button" class="editor__tab" data-editor-tab="events">События</button>
+        <button type="button" class="editor__tab" data-editor-tab="stories">Истории</button>
+      </nav>
 
       <div class="editor__body">
         <div class="editor__pane" data-editor-pane="main">
@@ -372,12 +357,46 @@
                 <span>Примечание <em class="field__hint">до 140 символов</em></span>
                 <input name="note" autocomplete="off" maxlength="140" placeholder="например: живёт в Стерлитамаке">
               </label>
-              <label class="field field--wide">
-                <span>Биография и заметки</span>
-                <textarea name="bio" rows="5" maxlength="5000"></textarea>
-              </label>
             </div>
           </section>
+
+          <section class="editor__section">
+            <h3 class="editor__section-title"><span class="editor__icon">🔗</span>Источники и документы</h3>
+            <div class="sources" id="editorSources"></div>
+            <div class="sources__add">
+              <input id="sourceTitle" placeholder="Название — например, метрическая книга" maxlength="200">
+              <input id="sourceUrl" placeholder="Ссылка (необязательно)" maxlength="500">
+              <button type="button" class="btn" id="sourceAdd">Добавить</button>
+            </div>
+          </section>
+        </div>
+
+        <div class="editor__pane" data-editor-pane="bio" hidden>
+          <input class="bio-win__heading" id="bioTitle" maxlength="120" placeholder="Биография моей прабабушки" aria-label="Заголовок биографии">
+          <div class="bio-win__toolbar" id="bioToolbar">
+            <button type="button" data-bio-cmd="bold" title="Жирный текст" data-tip="Жирный"><b>B</b></button>
+            <button type="button" data-bio-cmd="italic" title="Курсив" data-tip="Курсив"><i>I</i></button>
+            <button type="button" data-bio-cmd="list" title="Список" data-tip="Пункт списка">•</button>
+            <button type="button" data-bio-cmd="para" title="Новый абзац" data-tip="Новый абзац">＋</button>
+          </div>
+          <textarea name="bio" class="bio-win__text" id="bioText" maxlength="5000" placeholder="Начните вводить текст…"></textarea>
+          <div class="bio-win__upload">
+            <span>⬆ Загрузите или перетащите файл в эту область</span>
+            <em>фото и документы появятся позже</em>
+          </div>
+          <div class="bio-win__count" id="bioCount">0 / 5000</div>
+        </div>
+
+        <div class="editor__pane" data-editor-pane="events" hidden>
+          <p class="share-subtitle">События человека</p>
+          <div id="editorEvents" class="editor__list"></div>
+          <button type="button" class="btn btn--block" id="editorAddEvent">＋ Событие</button>
+        </div>
+
+        <div class="editor__pane" data-editor-pane="stories" hidden>
+          <p class="share-subtitle">Истории про человека</p>
+          <div id="editorStories" class="editor__list"></div>
+          <button type="button" class="btn btn--block" id="editorAddStory">＋ История</button>
         </div>
       </div>
     </div>
@@ -440,6 +459,11 @@
         <button type="button" class="btn" id="btnCopyInvite">Копировать</button>
         <button type="button" class="btn" id="btnMailInvite">Отправить письмом</button>
       </div>
+
+      <label class="field field--check" id="moderateRow" hidden>
+        <input type="checkbox" id="treeModerate">
+        <span>Подтверждать правки редакторов</span>
+      </label>
 
       <div class="share-foot">
         <div class="share-foot__text">
@@ -635,12 +659,12 @@
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 <input type="file" id="gedFile" accept=".ged,text/plain" hidden>
 
-<script src="js/demo-data.js?v=20261213b"></script>
-<script src="js/layout.js?v=20261213b"></script>
-<script src="js/insights.js?v=20261213b"></script>
-<script src="js/gedcom.js?v=20261213b"></script>
-<script src="js/config.js?v=20261213b"></script>
-<script src="js/api.js?v=20261213b"></script>
-<script src="js/app.js?v=20261213b"></script>
+<script src="js/demo-data.js?v=20261213c"></script>
+<script src="js/layout.js?v=20261213c"></script>
+<script src="js/insights.js?v=20261213c"></script>
+<script src="js/gedcom.js?v=20261213c"></script>
+<script src="js/config.js?v=20261213c"></script>
+<script src="js/api.js?v=20261213c"></script>
+<script src="js/app.js?v=20261213c"></script>
 </body>
 </html>

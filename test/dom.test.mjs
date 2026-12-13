@@ -148,7 +148,7 @@ check('цвета пикера и фото берутся из темы', /\.edi
 check('в «Основном» есть выбор жив/умер', /data-editor-pane="main"[\s\S]{0,4000}name="life"/.test(html));
 check('три варианта статуса', /<option value="alive">Жив/.test(html) && /<option value="unknown">Неизвестно/.test(html) && /<option value="dead">Умер/.test(html));
 check('статус сохраняется в данных', /lifeStatus: row\.life_status|lifeStatus: form\.elements\.life/.test(api + app));
-check('окно биографии есть в разметке', html.includes('id="bioModal"') && html.includes('id="bioText"'));
+check('биография внутри окна персоны', html.includes('data-editor-pane="bio"') && html.includes('id="bioText"'));
 check('в биографии есть панель форматирования', html.includes('data-bio-cmd="bold"') && html.includes('data-bio-cmd="italic"'));
 check('service worker обновляет файлы из сети', /fetch\(request\)[\s\S]{0,300}caches\.match\(request\)/.test(read('public/sw.js')));
 check('версия кэша поднята', /drevo-v4/.test(read('public/sw.js')));
@@ -172,12 +172,27 @@ check('регистрация требует имя и фамилию', /Ука�
 
 
 /* объединённое окно, пикер из базы, без перетаскивания */
-check('в окне персоны больше нет вкладок', !html.includes('data-editor-tab'));
-check('заметки и поля в одной панели', /data-editor-pane="main"[\s\S]*Заметки/.test(html));
+check('в окне персоны есть вкладки', (html.match(/data-editor-tab=/g) || []).length === 4);
+check('источники в основной панели', /data-editor-pane="main"[\s\S]*Источники и документы/.test(html));
 check('пикер: выбор человека из базы, затем родство', html.includes('id="kinChosen"') && html.includes('id="kinRoles"'));
 check('код связывает выбранного человека', /function pickKinPerson/.test(app) && /data-kin-link/.test(app));
 check('карточки больше не перетаскиваются', !/state\.drag/.test(app) && !/offsetX/.test(read('public/js/layout.js')));
 check('версии файлов в разметке', /src="js\/app\.js\?v=/.test(html));
+
+
+/* вкладки, метла, модерация, копии, схемы */
+check('четыре вкладки окна персоны', (html.match(/data-editor-tab=/g) || []).length === 4);
+check('кнопка метлы на карточке', /data-act="collapse"/.test(app));
+check('счётчик скрытых в ветке', /card__hidden/.test(app));
+check('раздел «Правки» в рельсе', html.includes('data-view="pending"'));
+check('переключатель модерации', html.includes('id="treeModerate"'));
+check('окно копий в облаке', html.includes('id="backupModal"'));
+check('веерная и круговая схемы', /function exportRadial/.test(app) && /radialSvg/.test(read('public/js/insights.js')));
+check('печать A2', /paper === 'a2'/.test(app));
+check('поиск по другим деревьям', /search_persons/.test(read('public/js/api.js')) && /searchOtherTrees/.test(app));
+check('офлайн-черновик', /saveDraft\(/.test(app) && /takeDraft\(/.test(app));
+check('Excel-выгрузка', /function downloadXls/.test(app));
+check('источники: добавление и удаление', /id="sourceAdd"/.test(html) && /source_add/.test(read('public/js/api.js')));
 
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
 process.exit(failed ? 1 : 0);

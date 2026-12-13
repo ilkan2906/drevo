@@ -2670,3 +2670,61 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @media (max-width: 800px) {
   .bio-win { grid-template-columns: 1fr; max-height: 92vh; overflow: auto; }
 }
+
+
+/* ── Вкладки окна персоны: списки и источники ─────────────────── */
+
+.editor__list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.editor__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.editor__row-main { font-size: 13px; font-weight: 600; }
+.editor__row-main a { color: var(--accent-strong); }
+.editor__row-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor__row .icon-btn { margin-left: auto; }
+.editor__empty { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
+
+.sources { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.sources__add { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; }
+.sources__add input {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  min-width: 0;
+}
+@media (max-width: 700px) { .sources__add { grid-template-columns: 1fr; } }
+
+.card__hidden {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pending-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.pending-card__head { display: flex; align-items: baseline; gap: 8px; }
+.pending-card__head span { font-size: 12px; color: var(--muted); }
+.pending-card__body { font-size: 12.5px; color: var(--muted); }
+.pending-card__actions { display: flex; gap: 8px; }
+
+.search__group { margin: 8px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.search__item em { margin-left: auto; font-style: normal; font-size: 11px; color: var(--muted); }
+
+.export-item--static { cursor: default; }
+.export-item--static:hover { border-color: var(--line); background: var(--surface); }
+.export-item--static .btn { margin-left: auto; }

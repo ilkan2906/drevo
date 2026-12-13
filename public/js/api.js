@@ -275,6 +275,7 @@
         burialPlace: row.burial_place || '',
         note: row.note || '',
         lifeStatus: row.life_status || '',
+        locked: !!row.locked,
         bio: row.bio || '',
         parents: [],
         spouses: [],
@@ -624,6 +625,69 @@
     return rpc('revoke_person_share', { p_tree: treeId, p_token: token });
   }
 
+  /* ── Блокировка, модерация, источники, копии, поиск ─────────── */
+
+  async function setPersonLocked(treeId, personId, locked) {
+    return rpc('person_set_locked', { p_tree: treeId, p_person: personId, p_locked: !!locked });
+  }
+
+  async function setModerate(treeId, moderate) {
+    return rpc('tree_set_moderate', { p_tree: treeId, p_moderate: !!moderate });
+  }
+
+  async function sources(treeId) {
+    const list = await rpc('sources_list', { p_tree: treeId });
+    return Array.isArray(list) ? list : [];
+  }
+
+  async function addSource(treeId, personId, title, url, note) {
+    return rpc('source_add', { p_tree: treeId, p_person: personId, p_title: title, p_url: url, p_note: note });
+  }
+
+  async function deleteSource(id) {
+    return rpc('source_delete', { p_id: id });
+  }
+
+  async function submitPending(treeId, personId, kind, payload) {
+    return rpc('pending_submit', { p_tree: treeId, p_person: personId, p_kind: kind, p_payload: payload });
+  }
+
+  async function pendingList(treeId) {
+    const list = await rpc('pending_list', { p_tree: treeId });
+    return Array.isArray(list) ? list : [];
+  }
+
+  async function dropPending(id) {
+    return rpc('pending_drop', { p_id: id });
+  }
+
+  async function createBackup(treeId, title) {
+    return rpc('backup_create', { p_tree: treeId, p_title: title });
+  }
+
+  async function backups(treeId) {
+    const list = await rpc('backup_list', { p_tree: treeId });
+    return Array.isArray(list) ? list : [];
+  }
+
+  async function backupPersons(id) {
+    return rpc('backup_get', { p_id: id });
+  }
+
+  async function treeFlags(treeId) {
+    try {
+      const flags = await rpc('tree_flags', { p_tree: treeId });
+      return flags || { moderate: false, hideLiving: false };
+    } catch (e) {
+      return { moderate: false, hideLiving: false };
+    }
+  }
+
+  async function searchAll(term) {
+    const list = await rpc('search_persons', { p_term: term });
+    return Array.isArray(list) ? list : [];
+  }
+
   global.DrevoApi = {
     ApiError: ApiError,
     ready: ready,
@@ -659,6 +723,19 @@
     historyLatest: historyLatest,
     restoreVersion: restoreVersion,
     setPrivacy: setPrivacy,
+    setPersonLocked: setPersonLocked,
+    setModerate: setModerate,
+    sources: sources,
+    addSource: addSource,
+    deleteSource: deleteSource,
+    submitPending: submitPending,
+    pendingList: pendingList,
+    dropPending: dropPending,
+    createBackup: createBackup,
+    backups: backups,
+    backupPersons: backupPersons,
+    searchAll: searchAll,
+    treeFlags: treeFlags,
     shareTree: shareTree,
     sharePerson: sharePerson,
     publicCard: publicCard,

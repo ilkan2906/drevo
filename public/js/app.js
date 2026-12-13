@@ -115,6 +115,14 @@
   btnViewRemember: $('#btnViewRemember'),
   viewDepthBadge: $('#viewDepthBadge'),
   viewCountLabel: $('#viewCountLabel'),
+  editorEvents: $('#editorEvents'),
+  editorStories: $('#editorStories'),
+  editorSources: $('#editorSources'),
+  sourceTitle: $('#sourceTitle'),
+  sourceUrl: $('#sourceUrl'),
+  sourceAdd: $('#sourceAdd'),
+  editorAddEvent: $('#editorAddEvent'),
+  editorAddStory: $('#editorAddStory'),
   editorParents: $('#editorParents'),
   editorFamily: $('#editorFamily'),
   editorInitials: $('#editorInitials'),
@@ -129,14 +137,12 @@
   exportModal: $('#exportModal'),
   exportTabs: $('#exportTabs'),
   exportList: $('#exportList'),
-  bioModal: $('#bioModal'),
+  backupModal: $('#backupModal'),
+  backupList: $('#backupList'),
   bioText: $('#bioText'),
   bioCount: $('#bioCount'),
   bioTitle: $('#bioTitle'),
   bioToolbar: $('#bioToolbar'),
-  bioSave: $('#bioSave'),
-  bioCancel: $('#bioCancel'),
-  bioStart: $('#bioStart'),
     treeReset: $('#treeReset'),
       treeCount: $('#treeCount'),
 
@@ -437,9 +443,14 @@
     const settings = state.settings;
     const kin = settings.kin && state.selfId ? I.kinshipTerms(state.family.persons, state.selfId) : null;
 
+    const hiddenNow = hiddenByCollapse();
     for (const node of state.tree.nodes) {
       const p = node.person;
       const cls = 'node' + (p.sex === 'f' ? ' node--f' : p.sex === 'u' ? ' node--u' : '');
+      let hiddenCount = 0;
+      if (state.collapsed && state.collapsed.has(p.id)) {
+        hiddenCount = descendantsOf(p.id).filter((id) => hiddenNow.has(id)).length;
+      }
 
       const nameParts = [];
       if (settings.last && String(p.last || '').trim()) nameParts.push(p.last.trim());
@@ -494,7 +505,11 @@
               : '') +
           '</div>' +
           '<div class="card__actions">' +
-            '<button type="button" data-act="relatives" data-tip="Добавить родственника">＋</button>' +
+            (childrenOf(p.id).length
+          ? '<button type="button" data-act="collapse" data-tip="Свернуть или раскрыть ветку">🧹</button>'
+          : '') +
+        (hiddenCount > 0 ? '<span class="card__hidden">' + hiddenCount + '</span>' : '') +
+        '<button type="button" data-act="relatives" data-tip="Добавить родственника">＋</button>' +
             (canEdit()
               ? '<button type="button" data-act="edit" data-tip="Редактировать карточку">✎</button>'
               : '') +
@@ -592,6 +607,65 @@
       generations + ' ' + plural(generations, 'поколение', 'поколения', 'поколений');
   }
 
+
+  /* ── Свёрнутые ветки (метла) ─────────────────────────────────── */
+
+  function descendantsOf(id) {
+    const result = [];
+    const queue = [id];
+    const seen = new Set([id]);
+    while (queue.length) {
+      const current = queue.shift();
+      for (const child of childrenOf(current)) {
+        if (seen.has(child.id)) continue;
+        seen.add(child.id);
+        result.push(child.id);
+        queue.push(child.id);
+      }
+    }
+    return result;
+  }
+
+  function hiddenByCollapse() {
+    const hidden = new Set();
+    for (const id of state.collapsed || []) {
+      for (const childId of descendantsOf(id)) hidden.add(childId);
+    }
+    return hidden;
+  }
+
+  function toggleCollapse(id) {
+    if (!state.collapsed) state.collapsed = new Set();
+    if (state.collapsed.has(id)) state.collapsed.delete(id);
+    else state.collapsed.add(id);
+    saveCollapsed();
+    render();
+    const hidden = hiddenByCollapse();
+    toast(
+      state.collapsed.has(id)
+        ? 'Ветка свёрнута: скрыто ' + hidden.size + ' ' + plural(hidden.size, 'человек', 'человека', 'человек')
+        : 'Ветка раскрыта'
+    );
+  }
+
+  function saveCollapsed() {
+    try {
+      localStorage.setItem('drevo.collapsed.' + (state.treeId || 'local'), JSON.stringify(Array.from(state.collapsed || [])));
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  function loadCollapsed() {
+    state.collapsed = new Set();
+    try {
+      const raw = localStorage.getItem('drevo.collapsed.' + (state.treeId || 'local'));
+      if (raw) JSON.parse(raw).forEach((id) => state.collapsed.add(id));
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
   /* ── Фильтры на самом дереве ─────────────────────────────────── */
 
   function branchIds(rootId) {
@@ -642,6 +716,8 @@
       const ids = branchIds(filter.branchId);
       persons = persons.filter((p) => ids.has(p.id));
     }
+    const hidden = hiddenByCollapse();
+    if (hidden.size) persons = persons.filter((p) => !hidden.has(p.id));
     if ((filter.mode && filter.mode !== 'all') || (filter.depth && filter.depth < 7)) {
       const view = I.treeFilterIds(state.family.persons, {
         mode: filter.mode || 'all',
@@ -1070,6 +1146,13 @@
   };
 
   function openForm(context) {
+    if (context.mode === 'edit' && context.personId) {
+      const target = personById(context.personId);
+      if (target && target.locked && state.role !== 'owner') {
+        toast('Персона заблокирована владельцем — можно только смотреть');
+        context = { mode: 'view', personId: context.personId };
+      }
+    }
     if (!canEdit() && context.mode !== 'view') {
       toast('Режим «Только просмотр»: изменения недоступны');
       return;
@@ -1077,6 +1160,7 @@
     state.ctx = context;
     els.formError.hidden = true;
     els.form.reset();
+    bioReady = false;
     els.form.classList.remove('is-readonly');
     for (const element of Array.from(els.form.elements)) element.disabled = false;
     if (els.btnFormEdit) els.btnFormEdit.hidden = true;
@@ -1144,14 +1228,28 @@
         ? personById(context.personId)
         : personById(context.anchorId)
     );
+    initBioEditors();
     updateEditorProgress();
+    const sidePerson = context.mode === 'edit' || context.mode === 'view' ? personById(context.personId) : personById(context.anchorId);
+    renderEditorEvents(sidePerson);
+    renderEditorStories(sidePerson);
+    renderEditorSources(sidePerson);
     requestAnimationFrame(() => els.form.elements.first.focus());
   }
 
   /* ── Большое окно персоны: вкладки, прогресс, боковые карточки ── */
 
-  function setEditorTab() {
-    // все поля теперь на одной странице окна
+  function setEditorTab(tab) {
+    for (const button of els.modal.querySelectorAll('[data-editor-tab]')) {
+      button.classList.toggle('is-active', button.dataset.editorTab === tab);
+    }
+    for (const pane of els.modal.querySelectorAll('[data-editor-pane]')) {
+      pane.hidden = pane.dataset.editorPane !== tab;
+    }
+    if (tab === 'bio') {
+      initBioEditors();
+      setTimeout(() => els.bioText && els.bioText.focus(), 50);
+    }
   }
 
   const PROGRESS_FIELDS = ['first', 'last', 'middle', 'sex', 'birth', 'birthPlace', 'residence', 'note', 'bio'];
@@ -1362,9 +1460,26 @@
       bio: form.elements.bio.value.trim()
     };
 
+    syncBioField();
+    data.bio = String(form.elements.bio.value || '').trim();
     const problem = validatePerson(form, data);
     if (problem) {
       showFormError(problem);
+      return;
+    }
+
+    if (state.moderate && state.mode === 'remote' && state.role !== 'owner') {
+      const ctx = state.ctx || {};
+      const personId = ctx.personId || 'new-' + Date.now();
+      Api.submitPending(state.treeId, personId, ctx.mode === 'edit' ? 'update' : 'create', data)
+        .then(() => {
+          toast('Правка отправлена владельцу на подтверждение');
+          closeForm();
+          openTree(state.treeId);
+        })
+        .catch((error) => {
+          showFormError({ field: 'first', message: error.message });
+        });
       return;
     }
 
@@ -1484,6 +1599,45 @@
 
   /* ── Поиск ───────────────────────────────────────────────────── */
 
+
+  /** Поиск людей в других деревьях пользователя. */
+  async function searchOtherTrees(term) {
+    if (state.mode !== 'remote' || !state.trees || state.trees.length < 2) return;
+    let found = [];
+    try {
+      found = await Api.searchAll(term);
+    } catch (e) {
+      return;
+    }
+    const mine = (state.members || []).length ? null : null;
+    const list = found.filter((item) => item.treeId !== state.treeId).slice(0, 6);
+    if (!list.length) return;
+    const block =
+      '<p class="search__group">В других деревьях</p>' +
+      list
+        .map(
+          (item) =>
+            '<button type="button" class="search__item" data-other-tree="' + attr(item.treeId) +
+            '" data-other-person="' + attr(item.personId) + '">' +
+            '<span>' + attr([item.last, item.first, item.middle].filter(Boolean).join(' ')) + '</span>' +
+            '<em>' + attr(item.treeTitle) + '</em>' +
+            '</button>'
+        )
+        .join('');
+    els.searchResults.innerHTML += block;
+    els.searchResults.hidden = false;
+  }
+
+  async function goToOtherTree(treeId, personId) {
+    hideSearch();
+    await openTree(treeId);
+    if (personById(personId)) {
+      select(personId);
+      focusPerson(personId, Math.max(state.view.k, 0.95));
+      openPerson(personId);
+    }
+  }
+
   function runSearch(query) {
     const q = query.trim().toLowerCase();
     if (!q) {
@@ -1502,6 +1656,7 @@
     if (!matches.length) {
       els.searchResults.innerHTML = '<p class="search__empty">Никого не найдено</p>';
       els.searchResults.hidden = false;
+      searchOtherTrees(q);
       return;
     }
 
@@ -1544,7 +1699,8 @@
     timeline: 'Хронология',
     check: 'Проверка древа',
     history: 'История изменений',
-    trees: 'Мои деревья'
+    trees: 'Мои деревья',
+    pending: 'Правки на подтверждение'
   };
 
   const PEOPLE_FILTERS = [
@@ -1568,6 +1724,8 @@
     const isTree = section === 'tree';
     els.canvas.hidden = !isTree;
     els.viewPanel.hidden = isTree;
+    const pendingBtn = els.rail.querySelector('[data-view="pending"]');
+    if (pendingBtn) pendingBtn.hidden = !(state.mode === 'remote' && state.role === 'owner');
     for (const button of els.rail.querySelectorAll('[data-view]')) {
       button.classList.toggle('is-active', button.dataset.view === section);
     }
@@ -1593,6 +1751,7 @@
     else if (state.section === 'places') html = renderPlacesSection();
     else if (state.section === 'stories') html = renderStoriesSection();
     else if (state.section === 'timeline') html = renderTimelineSection();
+    else if (state.section === 'pending') html = renderPendingSection();
     else if (state.section === 'history') html = renderHistorySection();
     else if (state.section === 'check') html = renderCheckSection();
     else if (state.section === 'trees') html = renderTreesSection();
@@ -2028,9 +2187,9 @@
 
   function printTree(paper) {
     let styleTag = null;
-    if (paper === 'a3') {
+    if (paper === 'a3' || paper === 'a2') {
       styleTag = document.createElement('style');
-      styleTag.textContent = '@page { size: A3 landscape; margin: 8mm; }';
+      styleTag.textContent = '@page { size: ' + (paper === 'a2' ? 'A2' : 'A3') + ' landscape; margin: 8mm; }';
       document.head.appendChild(styleTag);
     }
     const cleanup = () => {
@@ -2068,12 +2227,12 @@
       id: 'tree',
       items: [
         { icon: '📄', title: 'PDF: древо', sub: 'Классическая схема как на экране', run: () => printTree() },
-        { icon: '📄', title: 'PDF: веерная диаграмма', sub: 'Компактно по поколениям, удобно для печати', badge: 'скоро' },
-        { icon: '📄', title: 'PDF: круговая диаграмма', sub: 'Радиальная схема по ветвям', badge: 'скоро' },
+        { icon: '📄', title: 'Веерная диаграмма (SVG)', sub: 'Только предки, компактно для печати', run: () => exportRadial('fan') },
+        { icon: '📄', title: 'Круговая диаграмма (SVG)', sub: 'Все персоны по кольцам поколений', run: () => exportRadial('circle') },
         { icon: '🖼', title: 'SVG: древо', sub: 'Для презентаций и печати', run: () => downloadSvg() },
         { icon: '🖼', title: 'PNG: древо', sub: 'Картинка для мессенджеров и документов', run: () => downloadPng() },
         { icon: '📄', title: 'PDF: для печати, А3', sub: 'Большой лист — удобно рассматривать', run: () => printTree('a3') },
-        { icon: '📄', title: 'PDF: для печати, плоттер', sub: 'Широкий формат', badge: 'скоро' }
+        { icon: '📄', title: 'PDF: для печати, А2', sub: 'Широкий лист для плоттера', run: () => printTree('a2') }
       ]
     },
     {
@@ -2089,7 +2248,8 @@
       items: [
         { icon: '💾', title: 'Офлайн-версия древа', sub: 'Копия для просмотра на компьютере — без интернета', badge: 'новое', run: () => downloadOffline() },
         { icon: '📄', title: 'Экспорт GEDCOM', sub: 'Резервная копия древа в формате .GED', run: () => exportGedcom() },
-        { icon: '☁', title: 'Резервная копия в облако', sub: 'Автоматическое сохранение', badge: 'скоро' }
+        { icon: '☁', title: 'Создать копию в облаке', sub: 'Снимок древа на сервере — можно восстановить', run: () => createBackupNow() },
+        { icon: '♻', title: 'Восстановить из копии', sub: 'Список сохранённых снимков', run: () => openBackups() }
       ]
     },
     {
@@ -2097,6 +2257,7 @@
       items: [
         { icon: '📊', title: 'Отчёт: Дашборд древа', sub: 'Статистика по древу, география семьи', run: () => { closeExport(); openSection('stats'); } },
         { icon: '📋', title: 'Списки (CSV)', sub: 'Персоны, даты рождения и смерти', run: () => downloadCsv() },
+        { icon: '📊', title: 'Списки (Excel)', sub: 'Тот же список в формате .xls', run: () => downloadXls() },
         { icon: '🗺', title: 'География семьи', sub: 'Карта мест рождения и жизни', run: () => { closeExport(); openSection('places'); } }
       ]
     }
@@ -2147,6 +2308,74 @@
     if (typeof item.run === 'function') item.run();
   }
 
+
+  /* ── Резервные копии в облаке ────────────────────────────────── */
+
+  async function createBackupNow() {
+    if (state.mode !== 'remote') {
+      toast('Копии хранятся в облаке — нужен вход в аккаунт');
+      return;
+    }
+    try {
+      await Api.createBackup(state.treeId, (state.family.title || 'Древо') + ' · ' + new Date().toLocaleString('ru-RU'));
+      toast('Копия создана');
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  async function openBackups() {
+    if (state.mode !== 'remote') {
+      toast('Копии хранятся в облаке — нужен вход в аккаунт');
+      return;
+    }
+    els.backupModal.hidden = false;
+    els.backupList.innerHTML = '<p class="view__hint">Загружаю копии…</p>';
+    try {
+      const list = await Api.backups(state.treeId);
+      els.backupList.innerHTML = list.length
+        ? list
+            .map(
+              (item) =>
+                '<div class="export-item export-item--static">' +
+                  '<span class="export-item__icon">☁</span>' +
+                  '<span class="export-item__text">' +
+                    '<span class="export-item__title">' + attr(item.title || 'Копия') + '</span>' +
+                    '<span class="export-item__sub">' + attr(new Date(item.createdAt).toLocaleString('ru-RU')) +
+                      ' · ' + item.count + ' ' + plural(item.count, 'человек', 'человека', 'человек') +
+                      (item.authorName ? ' · ' + attr(item.authorName) : '') + '</span>' +
+                  '</span>' +
+                  '<button type="button" class="btn" data-backup-restore="' + attr(item.id) + '">Восстановить</button>' +
+                '</div>'
+            )
+            .join('')
+        : '<p class="view__hint">Копий пока нет — создайте первую в разделе «Данные».</p>';
+    } catch (error) {
+      els.backupList.innerHTML = '<p class="view__hint">' + attr(error.message) + '</p>';
+    }
+  }
+
+  async function restoreBackup(id) {
+    if (!canEdit()) {
+      toast('Восстанавливать копию может редактор');
+      return;
+    }
+    if (!window.confirm('Заменить текущее древо этой копией? Текущие изменения сохранятся в истории версий.')) return;
+    try {
+      const persons = await Api.backupPersons(id);
+      if (!Array.isArray(persons)) throw new Error('Копия пустая');
+      state.family.persons = persons;
+      dirty = true;
+      save();
+      await flushSave();
+      els.backupModal.hidden = true;
+      render({ fit: true });
+      toast('Древо восстановлено из копии');
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
   function downloadPng() {
     const svg = I.treeToSvg(state.tree, { title: state.family.title || 'Семейное древо' });
     const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
@@ -2178,6 +2407,65 @@
     };
     image.onerror = () => toast('Не удалось сделать PNG');
     image.src = url;
+  }
+
+
+  function exportRadial(mode) {
+    const mainId = state.selfId || (state.family.persons[0] && state.family.persons[0].id);
+    let tree = state.tree;
+    let subtitle = 'Все персоны';
+    if (mode === 'fan') {
+      const ancestors = new Set();
+      const queue = mainId ? [mainId] : [];
+      while (queue.length) {
+        const id = queue.pop();
+        const person = personById(id);
+        if (!person) continue;
+        for (const parentId of person.parents || []) {
+          if (ancestors.has(parentId)) continue;
+          ancestors.add(parentId);
+          queue.push(parentId);
+        }
+      }
+      if (mainId) ancestors.add(mainId);
+      const persons = state.family.persons.filter((person) => ancestors.has(person.id));
+      tree = TreeLayout.compute({ persons: persons });
+      subtitle = 'Предки' + (mainId ? ' — ' + nameOf(personById(mainId)) : '');
+    }
+    const svg = I.radialSvg(tree, {
+      title: state.family.title || 'Семейное древо',
+      subtitle: subtitle
+    });
+    downloadBlob(
+      'drevo-' + (mode === 'fan' ? 'veer' : 'krug') + '-' + todayStamp() + '.svg',
+      svg,
+      'image/svg+xml;charset=utf-8'
+    );
+    toast(mode === 'fan' ? 'Веерная схема сохранена в SVG' : 'Круговая схема сохранена в SVG');
+  }
+
+  function downloadXls() {
+    const persons = state.family.persons;
+    const head = ['Фамилия', 'Имя', 'Отчество', 'Дата рождения', 'Место рождения', 'Дата смерти', 'Статус', 'Примечание'];
+    const rows = persons
+      .map(
+        (person) =>
+          '<tr>' +
+          [person.last, person.first, person.middle, person.birth, person.birthPlace, person.death, I.lifeLabel(person), person.note]
+            .map((value) => '<td>' + escapeHtml(value || '') + '</td>')
+            .join('') +
+          '</tr>'
+      )
+      .join('');
+    const html =
+      '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8">' +
+      '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet>' +
+      '<x:Name>Люди</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions>' +
+      '</x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]--></head><body>' +
+      '<table border="1"><thead><tr>' + head.map((h) => '<th>' + h + '</th>').join('') + '</tr></thead>' +
+      '<tbody>' + rows + '</tbody></table></body></html>';
+    downloadBlob('drevo-' + todayStamp() + '.xls', html, 'application/vnd.ms-excel;charset=utf-8');
+    toast('Файл Excel сохранён (открывается в Excel, LibreOffice, Google Таблицах)');
   }
 
   function downloadCsv() {
@@ -2786,6 +3074,97 @@
     }
   }
 
+
+  /* ── Правки редакторов ───────────────────────────────────────── */
+
+  async function loadPending() {
+    if (state.mode !== 'remote') {
+      state.pending = [];
+      state.pendingLoaded = true;
+      return;
+    }
+    try {
+      state.pending = await Api.pendingList(state.treeId);
+    } catch (e) {
+      state.pending = [];
+    }
+    state.pendingLoaded = true;
+  }
+
+  function renderPendingSection() {
+    if (state.mode !== 'remote') {
+      return '<p class="view__hint">Правки хранятся в облаке — нужен вход в аккаунт.</p>';
+    }
+    if (state.role !== 'owner') {
+      return '<p class="view__hint">Список правок виден владельцу древа.</p>';
+    }
+    if (!state.pendingLoaded) {
+      loadPending().then(() => renderSection());
+      return '<p class="view__hint">Загружаю правки…</p>';
+    }
+    const list = state.pending || [];
+    if (!list.length) {
+      return '<p class="view__hint">Нет правок на подтверждение. Включите режим в окне «Доступ» — и правки редакторов будут приходить сюда.</p>';
+    }
+    return (
+      '<p class="view__hint">Правок: ' + list.length + '. Проверьте изменения и примите или отклоните.</p>' +
+      '<div class="editor__list">' +
+      list
+        .map((change) => {
+          const person = personById(change.personId);
+          const payload = change.payload || {};
+          const diff = ['last', 'first', 'middle', 'birth', 'death', 'birthPlace', 'note']
+            .filter((key) => payload[key])
+            .map((key) => key + ': ' + payload[key])
+            .join(' · ');
+          return (
+            '<div class="pending-card">' +
+              '<div class="pending-card__head">' +
+                '<b>' + attr((payload.last || '') + ' ' + (payload.first || '')).trim() + '</b>' +
+                '<span>' + attr(change.authorName || 'редактор') + '</span>' +
+              '</div>' +
+              '<div class="pending-card__body">' + attr(diff) + '</div>' +
+              '<div class="pending-card__actions">' +
+                '<button type="button" class="btn btn--primary" data-pending-approve="' + attr(change.id) + '">Принять</button>' +
+                '<button type="button" class="btn" data-pending-reject="' + attr(change.id) + '">Отклонить</button>' +
+              '</div>' +
+            '</div>'
+          );
+        })
+        .join('') +
+      '</div>'
+    );
+  }
+
+  async function approvePending(id) {
+    const change = (state.pending || []).find((item) => item.id === id);
+    if (!change) return;
+    const payload = change.payload || {};
+    const person = personById(change.personId);
+    if (person) {
+      Object.assign(person, payload);
+    } else {
+      state.family.persons.push(
+        Object.assign({ id: 'p' + Date.now().toString(36), parents: [], spouses: [] }, payload)
+      );
+    }
+    dirty = true;
+    save();
+    await flushSave();
+    await Api.dropPending(id);
+    await loadPending();
+    render();
+    renderSection();
+    toast('Правка принята');
+  }
+
+  async function rejectPending(id) {
+    await Api.dropPending(id);
+    await loadPending();
+    renderSection();
+    toast('Правка отклонена');
+  }
+
   function renderTimelineSection() {
     const persons = state.family.persons;
     const items = [];
@@ -3006,22 +3385,138 @@
 
 
 
+
+  /* ── Вкладки окна персоны: события, истории, источники ───────── */
+
+  function renderEditorEvents(person) {
+    if (!els.editorEvents) return;
+    if (!person) {
+      els.editorEvents.innerHTML = '<p class="editor__empty">Сначала сохраните человека</p>';
+      return;
+    }
+    if (state.mode === 'remote' && !state.extrasLoaded) {
+      els.editorEvents.innerHTML = '<p class="editor__empty">Загружаю события…</p>';
+      loadExtras().then(() => renderEditorEvents(personById(person.id)));
+      return;
+    }
+    const list = state.events.filter((event) => event.personId === person.id);
+    els.editorEvents.innerHTML = list.length
+      ? list
+          .map(
+            (event) =>
+              '<div class="editor__row">' +
+                '<span class="editor__row-main">' + attr(kindLabel(event.kind)) + '</span>' +
+                '<span class="editor__row-sub">' + attr([event.date, event.place].filter(Boolean).join(' · ') || '—') + '</span>' +
+                (canEdit() && state.mode === 'remote'
+                  ? '<button type="button" class="icon-btn icon-btn--danger" data-editor-event-del="' + attr(event.id) + '" title="Удалить">×</button>'
+                  : '') +
+              '</div>'
+          )
+          .join('')
+      : '<p class="editor__empty">Событий пока нет — брак, переезд, служба, учёба</p>';
+  }
+
+  function renderEditorStories(person) {
+    if (!els.editorStories) return;
+    if (!person) {
+      els.editorStories.innerHTML = '<p class="editor__empty">Сначала сохраните человека</p>';
+      return;
+    }
+    if (state.mode === 'remote' && !state.storiesLoaded) {
+      els.editorStories.innerHTML = '<p class="editor__empty">Загружаю истории…</p>';
+      loadStories().then(() => renderEditorStories(personById(person.id)));
+      return;
+    }
+    const list = (state.stories || []).filter(
+      (story) => story.personId === person.id || (story.personIds || []).indexOf(person.id) !== -1
+    );
+    els.editorStories.innerHTML = list.length
+      ? list
+          .map(
+            (story) =>
+              '<div class="editor__row">' +
+                '<span class="editor__row-main">' + attr(story.title) + '</span>' +
+                '<span class="editor__row-sub">' + attr(String(story.text || '').slice(0, 90)) + '</span>' +
+              '</div>'
+          )
+          .join('')
+      : '<p class="editor__empty">Историй пока нет</p>';
+  }
+
+  async function loadSources() {
+    if (state.mode !== 'remote' || !state.treeId) {
+      state.sources = [];
+      return;
+    }
+    try {
+      state.sources = await Api.sources(state.treeId);
+    } catch (e) {
+      state.sources = [];
+    }
+  }
+
+  function renderEditorSources(person) {
+    if (!els.editorSources) return;
+    if (!person) {
+      els.editorSources.innerHTML = '<p class="editor__empty">Сначала сохраните человека</p>';
+      return;
+    }
+    if (!state.sourcesLoaded) {
+      els.editorSources.innerHTML = '<p class="editor__empty">Загружаю источники…</p>';
+      loadSources().then(() => {
+        state.sourcesLoaded = true;
+        renderEditorSources(personById(person.id));
+      });
+      return;
+    }
+    const list = (state.sources || []).filter((source) => source.personId === person.id);
+    els.editorSources.innerHTML = list.length
+      ? list
+          .map(
+            (source) =>
+              '<div class="editor__row">' +
+                '<span class="editor__row-main">' +
+                  (source.url
+                    ? '<a href="' + attr(source.url) + '" target="_blank" rel="noopener">' + attr(source.title || source.url) + '</a>'
+                    : attr(source.title || 'Источник')) +
+                '</span>' +
+                (source.note ? '<span class="editor__row-sub">' + attr(source.note) + '</span>' : '') +
+                (canEdit() && state.mode === 'remote'
+                  ? '<button type="button" class="icon-btn icon-btn--danger" data-source-del="' + attr(source.id) + '" title="Удалить">×</button>'
+                  : '') +
+              '</div>'
+          )
+          .join('')
+      : '<p class="editor__empty">Источников пока нет — добавьте архив или документ</p>';
+  }
+
   /* ── Окно биографии ──────────────────────────────────────────── */
+
+  let bioReady = false;
+
+  function initBioEditors() {
+    if (!els.bioText || !els.form.elements.bio) return;
+    const raw = String(els.form.elements.bio.value || '');
+    const heading = /^#\s*(.+)\n/.exec(raw);
+    if (els.bioTitle) els.bioTitle.value = heading ? heading[1].trim() : '';
+    els.bioText.value = heading ? raw.slice(heading[0].length) : raw;
+    updateBioCount();
+    bioReady = true;
+  }
+
+  /** Переносит текст из вкладки биографии в поле bio перед сохранением. */
+  function syncBioField() {
+    if (!bioReady || !els.bioText || !els.form.elements.bio) return;
+    const heading = String((els.bioTitle && els.bioTitle.value) || '').trim();
+    els.form.elements.bio.value = (heading ? '# ' + heading + '\n' : '') + els.bioText.value;
+  }
 
   function openBio() {
     if (!canEdit()) return;
-    const raw = String(els.form.elements.bio.value || '');
-    const heading = /^#\s*(.+)\n/.exec(raw);
-    els.bioTitle.value = heading ? heading[1].trim() : '';
-    els.bioText.value = heading ? raw.slice(heading[0].length) : raw;
-    updateBioCount();
-    els.bioModal.hidden = false;
-    els.bioText.focus();
+    setEditorTab('bio');
   }
 
-  function closeBio() {
-    els.bioModal.hidden = true;
-  }
+  function closeBio() {}
 
   function updateBioCount() {
     if (els.bioCount) els.bioCount.textContent = els.bioText.value.length + ' / 5000';
@@ -3367,6 +3862,12 @@
       { act: 'design', label: 'Добавить оформление', tip: 'Настройки карточек и фона' },
       { act: 'invite', label: 'Пригласить на сайт', show: state.mode === 'remote' && state.role === 'owner' },
       { act: 'share', label: 'Поделиться карточкой', show: state.mode === 'remote' },
+      {
+        act: 'lock',
+        label: person.locked ? 'Разблокировать правки' : 'Заблокировать от правок',
+        show: state.mode === 'remote' && state.role === 'owner',
+        tip: 'Редакторы не смогут менять этого человека'
+      },
       { act: 'delete', label: 'Удалить эту персону', show: can, danger: true }
     ].filter((item) => item.show !== false);
 
@@ -3433,6 +3934,17 @@
       openSection('history');
     } else if (action === 'share') {
       shareCard(id);
+    } else if (action === 'lock') {
+      const person = personById(id);
+      if (!person) return;
+      Api.setPersonLocked(state.treeId, id, !person.locked)
+        .then(() => {
+          person.locked = !person.locked;
+          save();
+          render();
+          toast(person.locked ? 'Персона заблокирована от правок' : 'Правки снова разрешены');
+        })
+        .catch((error) => toast(error.message));
     } else if (action === 'delete') {
       deletePerson(id);
     }
@@ -3649,6 +4161,39 @@
     return saveChain;
   }
 
+  const draftKey = (treeId) => 'drevo.draft.' + treeId;
+
+  function saveDraft(treeId) {
+    try {
+      localStorage.setItem(
+        draftKey(treeId),
+        JSON.stringify({ at: Date.now(), persons: state.family.persons })
+      );
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function takeDraft(treeId) {
+    try {
+      const raw = localStorage.getItem(draftKey(treeId));
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      return data && Array.isArray(data.persons) ? data : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function dropDraft(treeId) {
+    try {
+      localStorage.removeItem(draftKey(treeId));
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
   async function runSave() {
     if (state.mode !== 'remote' || !state.treeId || !dirty) return;
     const treeId = state.treeId;
@@ -3660,6 +4205,7 @@
       const result = await Api.saveTree(treeId, version, persons);
       if (state.treeId !== treeId) return; // пользователь уже переключил древо
       state.version = result.version;
+      dropDraft(treeId);
       state.extrasLoaded = false;
       setSaveStatus(dirty ? 'Сохранение…' : 'Сохранено', dirty ? 'pending' : 'ok');
     } catch (error) {
@@ -3869,6 +4415,16 @@
       state.user = result.user;
       state.trees = result.trees;
       hideAuth();
+      const draft = takeDraft(id);
+      if (draft) {
+        const when = new Date(draft.at).toLocaleString('ru-RU');
+        if (window.confirm('Есть правки, сохранённые без сети (' + when + '). Применить их к древу?')) {
+          state.family.persons = draft.persons;
+          dirty = true;
+        } else {
+          dropDraft(id);
+        }
+      }
       applyMode();
       renderAccount();
       renderTreeSwitcher();
@@ -3935,6 +4491,13 @@
       state.treeId = data.tree.id;
       state.members = data.members || [];
       state.hideLiving = !!data.tree.hideLiving;
+      state.moderate = false;
+      Api.treeFlags(id)
+        .then((flags) => {
+          state.moderate = !!flags.moderate;
+          if (state.selectedId) renderPanel();
+        })
+        .catch(() => {});
       state.events = [];
       state.comments = [];
       state.history = [];
@@ -3942,7 +4505,10 @@
       state.extrasLoaded = false;
       state.selectedId = null;
       state.history = [];
-      state.treeFilter = { status: 'all', surname: '', branchId: null };
+      state.treeFilter = { status: 'all', surname: '', branchId: null, mode: 'all', depth: 7 };
+      loadCollapsed();
+      state.sourcesLoaded = false;
+      state.sources = [];
       dirty = false;
       closePanel();
       try {
@@ -4088,6 +4654,21 @@
     }
     els.shareModal.hidden = false;
     setShareTab('share');
+    const moderateRow = document.getElementById('moderateRow');
+    moderateRow.hidden = state.role !== 'owner';
+    const moderateInput = document.getElementById('treeModerate');
+    moderateInput.checked = !!state.moderate;
+    moderateInput.onchange = () => {
+      Api.setModerate(state.treeId, moderateInput.checked)
+        .then(() => {
+          state.moderate = moderateInput.checked;
+          toast(state.moderate ? 'Правки редакторов будут на подтверждении' : 'Правки применяются сразу');
+        })
+        .catch((error) => {
+          moderateInput.checked = !moderateInput.checked;
+          toast(error.message);
+        });
+    };
     els.inviteLink.hidden = true;
     els.inviteUrl.value = '';
     els.privateUrl = new URL('.', location.href).href;
@@ -4244,6 +4825,11 @@
             return;
           }
           openEventForm(card.dataset.id, null);
+          return;
+        }
+        if (act === 'collapse') {
+          event.stopPropagation();
+          toggleCollapse(card.dataset.id);
           return;
         }
         if (act === 'relatives') {
@@ -4429,6 +5015,17 @@
         toast(error.message);
       }
     });
+    els.viewBody.addEventListener('click', (event) => {
+      const approve = event.target.closest('[data-pending-approve]');
+      if (approve) {
+        approvePending(approve.dataset.pendingApprove).catch((error) => toast(error.message));
+        return;
+      }
+      const reject = event.target.closest('[data-pending-reject]');
+      if (reject) {
+        rejectPending(reject.dataset.pendingReject).catch((error) => toast(error.message));
+      }
+    });
     els.membersList.addEventListener('change', (event) => {
       const select = event.target.closest('.role-select');
       if (select) changeMemberRole(select.dataset.member, select.value);
@@ -4586,6 +5183,11 @@
       }
     });
     els.searchResults.addEventListener('click', (event) => {
+      const other = event.target.closest('[data-other-tree]');
+      if (other) {
+        goToOtherTree(other.dataset.otherTree, other.dataset.otherPerson).catch((error) => toast(error.message));
+        return;
+      }
       const item = event.target.closest('[data-goto]');
       if (item) goTo(item.dataset.goto);
     });
@@ -4705,16 +5307,6 @@
       if (button) bioCommand(button.dataset.bioCmd);
     });
     els.bioText.addEventListener('input', updateBioCount);
-    els.bioStart.addEventListener('click', () => els.bioText.focus());
-    els.bioCancel.addEventListener('click', closeBio);
-    els.bioSave.addEventListener('click', () => {
-      const heading = String(els.bioTitle.value || '').trim();
-      els.form.elements.bio.value = (heading ? '# ' + heading + '\n' : '') + els.bioText.value;
-      updateEditorProgress();
-      closeBio();
-      toast('Биография сохранена в карточке — не забудьте нажать «Сохранить»');
-    });
-
     /* пикер родственника */
     els.kinModal.addEventListener('click', (event) => {
       if (event.target.closest('[data-kin-close]')) {
@@ -4809,6 +5401,69 @@
         openForm({ mode: 'edit', personId: state.ctx.personId });
       }
     });
+    els.editorAddEvent.addEventListener('click', () => {
+      const person = state.ctx && state.ctx.personId;
+      if (!person) {
+        toast('Сначала сохраните человека');
+        return;
+      }
+      openEventForm(person, null);
+    });
+    els.editorAddStory.addEventListener('click', () => {
+      openStoryForm(null);
+    });
+    els.sourceAdd.addEventListener('click', async () => {
+      if (state.mode !== 'remote') {
+        toast('Источники хранятся в облаке — нужен вход в аккаунт');
+        return;
+      }
+      const person = state.ctx && state.ctx.personId;
+      if (!person) {
+        toast('Сначала сохраните человека');
+        return;
+      }
+      const title = String(els.sourceTitle.value || '').trim();
+      const url = String(els.sourceUrl.value || '').trim();
+      if (!title && !url) {
+        toast('Укажите название или ссылку');
+        return;
+      }
+      els.sourceAdd.disabled = true;
+      try {
+        await Api.addSource(state.treeId, person, title, url, '');
+        els.sourceTitle.value = '';
+        els.sourceUrl.value = '';
+        state.sourcesLoaded = false;
+        await loadSources();
+        state.sourcesLoaded = true;
+        renderEditorSources(personById(person));
+        toast('Источник добавлен');
+      } catch (error) {
+        toast(error.message);
+      } finally {
+        els.sourceAdd.disabled = false;
+      }
+    });
+    els.editorSources.addEventListener('click', async (event) => {
+      const del = event.target.closest('[data-source-del]');
+      if (!del) return;
+      try {
+        await Api.deleteSource(del.dataset.sourceDel);
+        state.sourcesLoaded = false;
+        await loadSources();
+        state.sourcesLoaded = true;
+        renderEditorSources(personById(state.ctx && state.ctx.personId));
+        toast('Источник удалён');
+      } catch (error) {
+        toast(error.message);
+      }
+    });
+    els.editorEvents.addEventListener('click', async (event) => {
+      const del = event.target.closest('[data-editor-event-del]');
+      if (!del) return;
+      await removeEvent(state.events.find((item) => item.id === del.dataset.editorEventDel));
+      renderEditorEvents(personById(state.ctx && state.ctx.personId));
+    });
     els.modal.addEventListener('input', updateEditorProgress);
     els.modal.addEventListener('change', updateEditorProgress);
 
@@ -4886,6 +5541,11 @@
       if (item) runExportItem(item.dataset.exportItem);
     });
     $('#exportClose').addEventListener('click', closeExport);
+    $('#backupClose').addEventListener('click', () => { els.backupModal.hidden = true; });
+    els.backupList.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-backup-restore]');
+      if (button) restoreBackup(button.dataset.backupRestore).catch((error) => toast(error.message));
+    });
 
     /* роль (локальный режим) и тема */
     els.roleSelect.addEventListener('change', () => {
@@ -5061,6 +5721,13 @@
       startLocal('Ошибка сервера: ' + error.message + '. Открыт локальный режим.');
     }
   }
+
+  window.addEventListener('online', () => {
+    if (dirty) {
+      toast('Сеть появилась — сохраняю изменения');
+      flushSave();
+    }
+  });
 
   function init() {
     applyTheme(readTheme());

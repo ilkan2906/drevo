@@ -995,6 +995,94 @@
     };
   }
 
+
+  /* ── Радиальные схемы: веерная и круговая ────────────────────── */
+
+  function radialSvg(tree, options) {
+    const opts = options || {};
+    const nodes = (tree.nodes || []).slice();
+    if (!nodes.length) return '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>';
+
+    const rows = nodes.map((node) => node.row);
+    const minRow = Math.min.apply(null, rows);
+    const maxX = Math.max.apply(null, nodes.map((node) => node.x + (node.w || 170))) || 1;
+    const span = Math.PI * 1.92;
+    const ringStep = opts.ringStep || 150;
+    const baseRadius = opts.baseRadius || 110;
+    const maxRow = Math.max.apply(null, rows);
+
+    const center = baseRadius + (maxRow - minRow) * ringStep + 40;
+    const size = center * 2 + 120;
+
+    const place = (node) => {
+      const radius = baseRadius + (node.row - minRow) * ringStep;
+      const angle = -Math.PI / 2 + ((node.x + (node.w || 170) / 2) / maxX) * span;
+      return {
+        x: center + Math.cos(angle) * radius,
+        y: center + Math.sin(angle) * radius,
+        angle: angle,
+        radius: radius
+      };
+    };
+
+    const points = new Map();
+    for (const node of nodes) points.set(node.id, place(node));
+
+    const esc = (value) =>
+      String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const parts = [];
+    parts.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '">');
+    parts.push('<rect width="' + size + '" height="' + size + '" fill="#ffffff"/>');
+    parts.push('<text x="' + center + '" y="34" text-anchor="middle" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#16211d">' + esc(opts.title || 'Семейное древо') + '</text>');
+    if (opts.subtitle) {
+      parts.push('<text x="' + center + '" y="56" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#667471">' + esc(opts.subtitle) + '</text>');
+    }
+
+    // кольца поколений
+    for (let row = minRow; row <= maxRow; row += 1) {
+      const radius = baseRadius + (row - minRow) * ringStep;
+      parts.push('<circle cx="' + center + '" cy="' + center + '" r="' + radius + '" fill="none" stroke="#e6ece9" stroke-width="1"/>');
+    }
+
+    // связи
+    for (const link of tree.links || []) {
+      if (link.type === 'spouse-mark') continue;
+      const ids = link.ids || [];
+      const from = points.get(ids[0]);
+      const to = points.get(ids[1] || ids[0]);
+      if (!from || !to) continue;
+      parts.push(
+        '<line x1="' + Math.round(from.x) + '" y1="' + Math.round(from.y) + '" x2="' + Math.round(to.x) + '" y2="' + Math.round(to.y) +
+        '" stroke="' + (link.relation === 'spouse' ? '#b983c9' : '#9db4a9') + '" stroke-width="1.4"/>'
+      );
+    }
+
+    // люди
+    for (const node of nodes) {
+      const point = points.get(node.id);
+      const person = node.person || {};
+      const male = person.sex !== 'f';
+      const initials = String(((person.last || '').slice(0, 1) + (person.first || '').slice(0, 1)) || '?').toUpperCase();
+      const name = [person.last, person.first].filter(Boolean).join(' ') || 'Без имени';
+      parts.push('<circle cx="' + Math.round(point.x) + '" cy="' + Math.round(point.y) + '" r="22" fill="' + (male ? '#eaf1fb' : '#fbeaf1') + '" stroke="' + (male ? '#3a6ea5' : '#a8446f') + '" stroke-width="1.6"/>');
+      parts.push('<text x="' + Math.round(point.x) + '" y="' + Math.round(point.y + 4) + '" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="' + (male ? '#3a6ea5' : '#a8446f') + '">' + esc(initials) + '</text>');
+      const degrees = (point.angle * 180) / Math.PI;
+      const flip = degrees > 90 && degrees < 270;
+      parts.push(
+        '<text transform="translate(' + Math.round(point.x) + ',' + Math.round(point.y + 38) + ') rotate(' + (flip ? degrees + 180 : degrees) + ')" ' +
+        'text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#16211d">' + esc(name) + '</text>'
+      );
+    }
+
+    parts.push('</svg>');
+    return parts.join('');
+  }
+
   global.DrevoInsights = {
     MONTHS: MONTHS,
     parseDate: parseDate,
@@ -1020,6 +1108,7 @@
     kinshipLabel: kinshipLabel,
     mergePersons: mergePersons,
     treeToSvg: treeToSvg,
-    treeFilterIds: treeFilterIds
+    treeFilterIds: treeFilterIds,
+    radialSvg: radialSvg
   };
 })(typeof window !== 'undefined' ? window : globalThis);
