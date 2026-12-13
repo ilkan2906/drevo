@@ -1163,6 +1163,249 @@
     return 'Ближайшие даты — «' + title + '»:\n\n' + lines.join('\n') + '\n\nХорошего дня!';
   }
 
+
+  /**
+   * Подозрительные связи родитель-ребёнок: родитель родился позже ребёнка
+   * или разница меньше 12 лет — вероятно, связь записана наоборот.
+   */
+  function suspectParents(persons) {
+    const byId = indexPersons(persons || []);
+    const list = [];
+    for (const person of persons || []) {
+      const childBirth = parseDate(person.birth).year;
+      for (const parentId of person.parents || []) {
+        const parent = byId.get(parentId);
+        if (!parent) continue;
+        const parentBirth = parseDate(parent.birth).year;
+        if (!childBirth || !parentBirth) continue;
+        const diff = childBirth - parentBirth;
+        if (diff <= 0 || diff < 12) {
+          list.push({
+            childId: person.id,
+            parentId: parent.id,
+            childName: nameOf(person),
+            parentName: nameOf(parent),
+            childBirth: childBirth,
+            parentBirth: parentBirth,
+            reason: diff <= 0 ? 'родитель младше ребёнка' : 'разница меньше 12 лет'
+          });
+        }
+      }
+    }
+    return list;
+  }
+
+
+  /* ── CSV: разбор и сборка ────────────────────────────────────── */
+
+  /** Разбирает CSV с разделителем ; или , и кавычками. */
+  function parseCsv(text) {
+    const source = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    if (!source.trim()) return [];
+    const firstLine = source.split('\n')[0];
+    const delimiter = (firstLine.match(/;/g) || []).length >= (firstLine.match(/,/g) || []).length ? ';' : ',';
+
+    const rows = [];
+    let row = [];
+    let field = '';
+    let quoted = false;
+    for (let i = 0; i < source.length; i += 1) {
+      const char = source[i];
+      if (quoted) {
+        if (char === '"' && source[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else if (char === '"') {
+          quoted = false;
+        } else {
+          field += char;
+        }
+      } else if (char === '"') {
+        quoted = true;
+      } else if (char === delimiter) {
+        row.push(field);
+        field = '';
+      } else if (char === '\n') {
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = '';
+      } else {
+        field += char;
+      }
+    }
+    if (field.length || row.length) {
+      row.push(field);
+      rows.push(row);
+    }
+    return rows.filter((item) => item.some((cell) => String(cell).trim() !== ''));
+  }
+
+  /** CSV → [{...}] с русскими или английскими заголовками. */
+  function csvToPersons(text) {
+    const rows = parseCsv(text);
+    if (rows.length < 2) return [];
+    const headers = rows[0].map((header) => String(header).trim().toLowerCase());
+    const find = (names) => {
+      for (const name of names) {
+        const index = headers.indexOf(name);
+        if (index !== -1) return index;
+      }
+      return -1;
+    };
+    const idx = {
+      first: find(['имя', 'first']),
+      last: find(['фамилия', 'last']),
+      middle: find(['отчество', 'middle']),
+      maiden: find(['девичья', 'девичья фамилия', 'maiden']),
+      sex: find(['пол', 'sex']),
+      birth: find(['дата рождения', 'рождение', 'birth']),
+      birthPlace: find(['место рождения', 'birthplace']),
+      death: find(['дата смерти', 'смерть', 'death']),
+      deathPlace: find(['место смерти', 'deathplace']),
+      note: find(['примечание', 'note']),
+      father: find(['отец', 'father']),
+      mother: find(['мать', 'mother'])
+    };
+    if (idx.first === -1 && idx.last === -1) return [];
+
+    const persons = [];
+    for (const row of rows.slice(1)) {
+      const value = (index) => (index === -1 ? '' : String(row[index] || '').trim());
+      const sexRaw = value(idx.sex).toLowerCase();
+      const sex = /^ж|^f/.test(sexRaw) ? 'f' : /не указ|^u/.test(sexRaw) ? 'u' : 'm';
+      persons.push({
+        id: 'p' + Math.random().toString(36).slice(2, 8) + persons.length,
+        first: value(idx.first),
+        last: value(idx.last),
+        middle: value(idx.middle),
+        maiden: value(idx.maiden),
+        sex: sex,
+        birth: value(idx.birth),
+        birthPlace: value(idx.birthPlace),
+        death: value(idx.death),
+        deathPlace: value(idx.deathPlace),
+        note: value(idx.note),
+        bio: '',
+        parents: [],
+        spouses: [],
+        fatherName: value(idx.father),
+        motherName: value(idx.mother)
+      });
+    }
+
+    // связываем родителей по имени, если указаны
+    const byName = new Map();
+    for (const person of persons) {
+      const key = [person.last, person.first].filter(Boolean).join(' ').toLowerCase();
+      if (key) byName.set(key, person);
+    }
+    for (const person of persons) {
+      for (const name of [person.fatherName, person.motherName]) {
+        const key = String(name || '').trim().toLowerCase();
+        const parent = key ? byName.get(key) : null;
+        if (parent && parent !== person) person.parents.push(parent.id);
+      }
+      delete person.fatherName;
+      delete person.motherName;
+    }
+
+    return persons.filter((person) => person.first || person.last);
+  }
+
+
+  /* ── Схемы: бабочка и спираль ────────────────────────────────── */
+
+  const svgEscape = (value) =>
+    String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  function schemeSvg(tree, options) {
+    const opts = options || {};
+    const nodes = (tree.nodes || []).slice();
+    if (!nodes.length) return '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>';
+    const mainRow = opts.mainRow != null ? opts.mainRow : Math.round(nodes.reduce((sum, n) => sum + n.row, 0) / nodes.length);
+
+    const points = new Map();
+    let width;
+    let height;
+
+    if (opts.mode === 'spiral') {
+      const sorted = nodes.slice().sort((a, b) => a.row - b.row || a.x - b.x);
+      const step = 26;
+      const turn = 0.62;
+      const center = 60 + sorted.length * 13;
+      width = height = center * 2 + 120;
+      sorted.forEach((node, index) => {
+        const radius = 50 + index * step * 0.55;
+        const angle = index * turn - Math.PI / 2;
+        points.set(node.id, { x: center + Math.cos(angle) * radius, y: center + Math.sin(angle) * radius, angle: angle });
+      });
+    } else {
+      // бабочка: предки слева, потомки справа, по вертикали — порядок в ряду
+      const byRow = new Map();
+      for (const node of nodes) {
+        const list = byRow.get(node.row) || [];
+        list.push(node);
+        byRow.set(node.row, list);
+      }
+      const columnWidth = 210;
+      const rowHeight = 96;
+      const maxSide = Math.max(
+        ...Array.from(byRow.values()).map((list) => Math.ceil(list.length / 2))
+      ) || 1;
+      width = 520 + 2 * columnWidth;
+      height = Math.max(320, maxSide * rowHeight * 2 + 120);
+      const centerX = width / 2;
+      const centerY = height / 2;
+      for (const [row, list] of byRow) {
+        const dx = row - mainRow;
+        list.forEach((node, index) => {
+          const offset = (index - (list.length - 1) / 2) * rowHeight;
+          points.set(node.id, {
+            x: centerX + dx * columnWidth,
+            y: centerY + offset,
+            angle: dx * 30
+          });
+        });
+      }
+    }
+
+    const parts = [];
+    parts.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + Math.round(width) + '" height="' + Math.round(height) + '" viewBox="0 0 ' + Math.round(width) + ' ' + Math.round(height) + '">');
+    parts.push('<rect width="100%" height="100%" fill="#ffffff"/>');
+    parts.push('<text x="' + Math.round(width / 2) + '" y="36" text-anchor="middle" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#16211d">' + svgEscape(opts.title || 'Семейное древо') + '</text>');
+    if (opts.subtitle) {
+      parts.push('<text x="' + Math.round(width / 2) + '" y="58" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#667471">' + svgEscape(opts.subtitle) + '</text>');
+    }
+
+    for (const link of tree.links || []) {
+      if (link.type === 'spouse-mark') continue;
+      const ids = link.ids || [];
+      const from = points.get(ids[0]);
+      const to = points.get(ids[1] || ids[0]);
+      if (!from || !to) continue;
+      parts.push('<line x1="' + Math.round(from.x) + '" y1="' + Math.round(from.y) + '" x2="' + Math.round(to.x) + '" y2="' + Math.round(to.y) + '" stroke="' + (link.relation === 'spouse' ? '#c58fd4' : '#9db4a9') + '" stroke-width="1.2"/>');
+    }
+
+    for (const node of nodes) {
+      const point = points.get(node.id);
+      const person = node.person || {};
+      const male = person.sex !== 'f';
+      const initials = String(((person.last || '').slice(0, 1) + (person.first || '').slice(0, 1)) || '?').toUpperCase();
+      const name = [person.last, person.first].filter(Boolean).join(' ') || 'Без имени';
+      parts.push('<circle cx="' + Math.round(point.x) + '" cy="' + Math.round(point.y) + '" r="18" fill="' + (male ? '#eaf1fb' : '#fbeaf1') + '" stroke="' + (male ? '#3a6ea5' : '#a8446f') + '" stroke-width="1.5"/>');
+      parts.push('<text x="' + Math.round(point.x) + '" y="' + Math.round(point.y + 4) + '" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="' + (male ? '#3a6ea5' : '#a8446f') + '">' + svgEscape(initials) + '</text>');
+      parts.push('<text x="' + Math.round(point.x) + '" y="' + Math.round(point.y + 32) + '" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" fill="#16211d">' + svgEscape(name) + '</text>');
+    }
+
+    parts.push('</svg>');
+    return parts.join('');
+  }
+
   global.DrevoInsights = {
     MONTHS: MONTHS,
     parseDate: parseDate,
@@ -1190,7 +1433,11 @@
     treeToSvg: treeToSvg,
     treeFilterIds: treeFilterIds,
     radialSvg: radialSvg,
+    schemeSvg: schemeSvg,
     upcoming: upcoming,
+    suspectParents: suspectParents,
+    parseCsv: parseCsv,
+    csvToPersons: csvToPersons,
     digestText: digestText
   };
 })(typeof window !== 'undefined' ? window : globalThis);

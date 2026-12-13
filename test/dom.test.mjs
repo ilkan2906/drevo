@@ -35,7 +35,9 @@ const dynamicIds = new Set([
   'placesMap',
   'mapBox',
   'publicCardClose',
-  'commentInput'
+  'commentInput',
+  'accountMfaCode',
+  'accountMfaConfirm'
 ]);
 
 const usedIds = new Set([
@@ -108,7 +110,7 @@ check('карточка человека показывает проживани
 check('API читает residence и burial_place', api.includes('row.residence') && api.includes('row.burial_place'));
 check('миграция 0006 добавляет колонки', /add column if not exists residence/.test(mig6) && /add column if not exists burial_place/.test(mig6));
 check('в меню нет пункта «Проверить персону»', !/act: 'check'/.test(app));
-check('перестройка древа передаёт rootId в раскладку', /TreeLayout\.compute\(\{ persons: visiblePersons\(\) \}, \{ rootId: state\.rootId \}\)/.test(app));
+check('перестройка древа передаёт rootId в раскладку', /TreeLayout\.compute\(\{ persons: personsForTree \}, \{ rootId: state\.rootId \}\)/.test(app) || /TreeLayout\.compute\(\{ persons: visiblePersons\(\) \}, \{ rootId: state\.rootId \}\)/.test(app));
 check('чип «Древо от персоны» есть в разметке', html.includes('id="treeRootChip"'));
 check('раскладка знает про rootId', read('public/js/layout.js').includes('opts.rootId'));
 

@@ -278,5 +278,29 @@ const digest = I.digestText(near, { title: 'Ивановы' });
 check('дайджест содержит дату и имя', digest.indexOf('12 марта') !== -1 && digest.indexOf('Анна') !== -1);
 check('пустой дайджест без ошибок', I.digestText([]).length > 10);
 
+
+/* подозрительные (перевёрнутые) связи */
+const inverted = I.suspectParents([
+  { id: 'p', first: 'Отец', birth: '1990', parents: [] },
+  { id: 'c', first: 'Сын', birth: '1960', parents: ['p'] }
+]);
+check('перевёрнутая связь найдена', inverted.length === 1 && inverted[0].reason.indexOf('младше') !== -1);
+const normal = I.suspectParents([
+  { id: 'p', first: 'Отец', birth: '1960', parents: [] },
+  { id: 'c', first: 'Сын', birth: '1990', parents: ['p'] }
+]);
+check('нормальная связь не подозрительна', normal.length === 0);
+
+
+/* CSV */
+const csvText = 'Фамилия;Имя;Отчество;Пол;Дата рождения;Отец;Мать\nИванов;Пётр;Сергеевич;М;12.03.1960;Иванов Сергей;Иванова Анна\nИванов;Сергей;;М;01.01.1935;;\nИванова;Анна;Ивановна;Ж;05.05.1938;;';
+const csvRows = I.parseCsv(csvText);
+check('CSV разобран по строкам', csvRows.length === 4, csvRows.length);
+const csvPersons = I.csvToPersons(csvText);
+check('CSV → люди', csvPersons.length === 3, csvPersons.length);
+check('пол из CSV', csvPersons[0].sex === 'm' && csvPersons[2].sex === 'f');
+check('родители из CSV связаны по имени', csvPersons[0].parents.length === 2, csvPersons[0].parents.length);
+check('кавычки в CSV', I.parseCsv('a;"b;c";d')[0][1] === 'b;c');
+
 console.log('\nПроверок пройдено: ' + passed + (failed ? ', провалено: ' + failed : ''));
 process.exit(failed ? 1 : 0);

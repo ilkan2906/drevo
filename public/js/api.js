@@ -448,6 +448,66 @@
     return type || 'signup';
   }
 
+
+  /* ── Аккаунт: пароль, почта, удаление ──────────────────────── */
+
+  async function changePassword(currentPassword, newPassword) {
+    const session = readSession();
+    const email = session && session.user && session.user.email;
+    if (!email) throw new ApiError(401, 'Нужно войти в аккаунт');
+    // проверяем текущий пароль повторным входом
+    const check = await rawPost('/auth/v1/token?grant_type=password', { email: email, password: currentPassword });
+    if (!check.response.ok) throw new ApiError(400, 'Текущий пароль неверный', check.data);
+    const { response, data } = await request('/auth/v1/user', {
+      method: 'PUT',
+      body: JSON.stringify({ password: newPassword })
+    });
+    if (!response.ok) throw authError(response.status, data);
+    return { ok: true };
+  }
+
+  async function changeEmail(newEmail) {
+    const session = readSession();
+    const user = (session && session.user) || {};
+    const name = (user.user_metadata && user.user_metadata.name) || '';
+    const { response, data } = await request('/auth/v1/user', {
+      method: 'PUT',
+      body: JSON.stringify({ email: newEmail, data: { name: name } })
+    });
+    if (!response.ok) throw authError(response.status, data);
+    return { ok: true, needsConfirmation: true };
+  }
+
+  async function deleteAccount() {
+    return rpc('account_delete', {});
+  }
+
+  /* ── Двухфакторная защита (TOTP) ───────────────────────────── */
+
+  async function mfaEnroll() {
+    const { response, data } = await request('/auth/v1/factors', {
+      method: 'POST',
+      body: JSON.stringify({ factor_type: 'totp', friendly_name: 'Древо семьи' })
+    });
+    if (!response.ok) throw authError(response.status, data);
+    return data;
+  }
+
+  async function mfaChallenge(factorId) {
+    const { response, data } = await request('/auth/v1/factors/' + factorId + '/challenge', { method: 'POST', body: '{}' });
+    if (!response.ok) throw authError(response.status, data);
+    return data;
+  }
+
+  async function mfaVerify(factorId, challengeId, code) {
+    const { response, data } = await request('/auth/v1/factors/' + factorId + '/verify', {
+      method: 'POST',
+      body: JSON.stringify({ challenge_id: challengeId, code: String(code).trim() })
+    });
+    if (!response.ok) throw authError(response.status, data);
+    return data;
+  }
+
   async function verifySignupCode(email, token) {
     const { response, data } = await rawPost('/auth/v1/verify', {
       type: 'signup',
@@ -767,6 +827,12 @@
     recover: recover,
     resendConfirmation: resendConfirmation,
     verifySignupCode: verifySignupCode,
+    changePassword: changePassword,
+    changeEmail: changeEmail,
+    deleteAccount: deleteAccount,
+    mfaEnroll: mfaEnroll,
+    mfaChallenge: mfaChallenge,
+    mfaVerify: mfaVerify,
     acceptAuthHash: acceptAuthHash,
     updatePassword: updatePassword,
     acceptRecoveryLink: acceptRecoveryLink,

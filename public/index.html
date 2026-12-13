@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="css/styles.css?v=20261213e">
+<link rel="stylesheet" href="css/styles.css?v=20261213g">
 </head>
 <body>
 
@@ -61,6 +61,8 @@
     <p class="account-menu__name" id="accountName">—</p>
     <p class="account-menu__email" id="accountEmail">—</p>
     <button type="button" class="btn btn--block" id="btnBackup">Скачать резервную копию</button>
+    <button type="button" class="btn btn--block" id="btnAccountSettings">Аккаунт и безопасность</button>
+
     <button type="button" class="btn btn--block" id="btnMailSettings">Письма и рассылка</button>
 
     <button type="button" class="btn btn--block" id="btnLogout">Выйти</button>
@@ -145,6 +147,44 @@
 </main>
 
 <!-- Карточка человека: создать / изменить -->
+<!-- Аккаунт и безопасность -->
+<div class="modal" id="accountModal" hidden>
+  <div class="dialog dialog--export">
+    <div class="export-head">
+      <h2 class="export-title">Аккаунт и безопасность</h2>
+      <button type="button" class="icon-btn" id="accountClose" aria-label="Закрыть">×</button>
+    </div>
+    <div class="mail-body">
+      <p class="dialog__hint" id="accountWho"></p>
+
+      <h3 class="share-title">Сменить пароль</h3>
+      <label class="field"><span>Текущий пароль</span><input type="password" id="accountOldPass" autocomplete="current-password"></label>
+      <label class="field"><span>Новый пароль (от 6 символов)</span><input type="password" id="accountNewPass" autocomplete="new-password"></label>
+      <div class="mail-actions"><button type="button" class="btn btn--primary" id="accountPassSave">Сменить пароль</button></div>
+
+      <hr class="mail-sep">
+
+      <h3 class="share-title">Сменить почту</h3>
+      <label class="field"><span>Новая почта</span><input type="email" id="accountNewEmail" placeholder="name@gmail.com" autocomplete="email"></label>
+      <div class="mail-actions"><button type="button" class="btn" id="accountEmailSave">Отправить подтверждение</button></div>
+
+      <hr class="mail-sep">
+
+      <h3 class="share-title">Двухфакторная защита</h3>
+      <p class="dialog__hint" id="accountMfaHint">Добавьте код из приложения-аутентификатора (Google Authenticator, Aegis).</p>
+      <div id="accountMfaBox"></div>
+      <div class="mail-actions"><button type="button" class="btn" id="accountMfaStart">Включить 2FA</button></div>
+
+      <hr class="mail-sep">
+
+      <h3 class="share-title">Удалить аккаунт</h3>
+      <p class="dialog__hint">Удалятся ваши деревья и доступ к чужим. Действие необратимо.</p>
+      <label class="field"><span>Введите слово УДАЛИТЬ</span><input id="accountConfirm" autocomplete="off"></label>
+      <div class="mail-actions"><button type="button" class="btn btn--danger" id="accountDelete">Удалить аккаунт</button></div>
+    </div>
+  </div>
+</div>
+
 <!-- Письма и рассылка -->
 <div class="modal" id="mailModal" hidden>
   <div class="dialog dialog--export">
@@ -720,12 +760,12 @@
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 <input type="file" id="gedFile" accept=".ged,text/plain" hidden>
 
-<script src="js/demo-data.js?v=20261213e"></script>
-<script src="js/layout.js?v=20261213e"></script>
-<script src="js/insights.js?v=20261213e"></script>
-<script src="js/gedcom.js?v=20261213e"></script>
-<script src="js/config.js?v=20261213e"></script>
-<script src="js/api.js?v=20261213e"></script>
-<script src="js/app.js?v=20261213e"></script>
+<script src="js/demo-data.js?v=20261213g"></script>
+<script src="js/layout.js?v=20261213g"></script>
+<script src="js/insights.js?v=20261213g"></script>
+<script src="js/gedcom.js?v=20261213g"></script>
+<script src="js/config.js?v=20261213g"></script>
+<script src="js/api.js?v=20261213g"></script>
+<script src="js/app.js?v=20261213g"></script>
 </body>
 </html>
