@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="css/styles.css?v=20261213d">
+<link rel="stylesheet" href="css/styles.css?v=20261213e">
 </head>
 <body>
 
@@ -575,6 +575,13 @@
       <p class="dialog__error" id="authError" hidden></p>
       <button type="submit" class="btn btn--primary btn--block" id="authSubmit">Войти</button>
       <button type="button" class="link-btn auth-forgot" id="authForgot">Забыли пароль?</button>
+      <div class="auth-code" id="authCodeBlock" hidden>
+        <p class="auth-code__hint" id="authCodeHint">Введите код из письма — 6 цифр.</p>
+        <div class="auth-code__row">
+          <input id="authCode" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" aria-label="Код из письма">
+          <button type="button" class="btn btn--primary" id="authCodeSubmit">Подтвердить</button>
+        </div>
+      </div>
       <button type="button" class="link-btn auth-forgot" id="authResend" hidden>Отправить письмо с подтверждением ещё раз</button>
     </form>
 
@@ -713,12 +720,12 @@
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 <input type="file" id="gedFile" accept=".ged,text/plain" hidden>
 
-<script src="js/demo-data.js?v=20261213d"></script>
-<script src="js/layout.js?v=20261213d"></script>
-<script src="js/insights.js?v=20261213d"></script>
-<script src="js/gedcom.js?v=20261213d"></script>
-<script src="js/config.js?v=20261213d"></script>
-<script src="js/api.js?v=20261213d"></script>
-<script src="js/app.js?v=20261213d"></script>
+<script src="js/demo-data.js?v=20261213e"></script>
+<script src="js/layout.js?v=20261213e"></script>
+<script src="js/insights.js?v=20261213e"></script>
+<script src="js/gedcom.js?v=20261213e"></script>
+<script src="js/config.js?v=20261213e"></script>
+<script src="js/api.js?v=20261213e"></script>
+<script src="js/app.js?v=20261213e"></script>
 </body>
 </html>

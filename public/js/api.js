@@ -419,6 +419,57 @@
     return { ok: true };
   }
 
+
+  /** Подтверждение почты 6-значным кодом из письма. */
+  /** Забирает сессию из ссылки подтверждения: #access_token=… */
+  function acceptAuthHash() {
+    let hash = '';
+    try {
+      hash = String(location.hash || '').replace(/^#/, '');
+    } catch (e) {
+      return false;
+    }
+    if (!hash || hash.indexOf('access_token=') === -1) return false;
+    const params = new URLSearchParams(hash);
+    const token = params.get('access_token');
+    if (!token) return false;
+    const type = params.get('type') || '';
+    writeSession({
+      access_token: token,
+      refresh_token: params.get('refresh_token') || '',
+      expires_at: Date.now() + (Number(params.get('expires_in')) || 3600) * 1000,
+      user: null
+    });
+    try {
+      history.replaceState(null, '', location.pathname + location.search);
+    } catch (e) {
+      /* ignore */
+    }
+    return type || 'signup';
+  }
+
+  async function verifySignupCode(email, token) {
+    const { response, data } = await rawPost('/auth/v1/verify', {
+      type: 'signup',
+      email: email,
+      token: String(token || '').trim()
+    });
+    if (!response.ok) {
+      const message = (data && (data.msg || data.message || data.error_description)) || 'Неверный или просроченный код';
+      throw new ApiError(response.status, /expired|invalid/i.test(message) ? 'Код неверный или истёк — запросите новый' : message);
+    }
+    const session = sessionFromToken(data);
+    if (session) {
+      writeSession(session);
+      const trees = await rpc('my_trees');
+      return { user: toUser(session.user), trees: trees || [] };
+    }
+    if (data && data.access_token) {
+      return { user: toUser(data.user), trees: (await rpc('my_trees')) || [] };
+    }
+    throw new ApiError(400, 'Не удалось подтвердить код');
+  }
+
   async function recover(email) {
     const { response, data } = await rawPost('/auth/v1/recover', { email: email });
     if (!response.ok) throw authError(response.status, data);
@@ -715,6 +766,8 @@
     acceptInvite: acceptInvite,
     recover: recover,
     resendConfirmation: resendConfirmation,
+    verifySignupCode: verifySignupCode,
+    acceptAuthHash: acceptAuthHash,
     updatePassword: updatePassword,
     acceptRecoveryLink: acceptRecoveryLink,
     stories: stories,

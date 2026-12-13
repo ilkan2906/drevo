@@ -204,5 +204,11 @@ check('дайджест считается и отправляется', /functi
 check('повторное письмо подтверждения', /resendConfirmation/.test(read('public/js/api.js')) && html.includes('id="authResend"'));
 check('автоотправка дайджеста раз в неделю', /maybeWeeklyDigest/.test(app));
 
+
+/* подтверждение почты кодом */
+check('поле ввода кода есть', html.includes('id="authCode"') && html.includes('id="authCodeSubmit"'));
+check('код проверяется через verify', /verifySignupCode/.test(read('public/js/api.js')));
+check('вход по ссылке из письма', /acceptAuthHash/.test(read('public/js/api.js')) && /acceptAuthHash/.test(app));
+
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
 process.exit(failed ? 1 : 0);

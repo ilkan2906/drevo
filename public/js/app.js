@@ -79,6 +79,10 @@
     authSwitchText: $('#authSwitchText'),
     authForgot: $('#authForgot'),
   authResend: $('#authResend'),
+  authCodeBlock: $('#authCodeBlock'),
+  authCode: $('#authCode'),
+  authCodeSubmit: $('#authCodeSubmit'),
+  authCodeHint: $('#authCodeHint'),
     nameField: $('#nameField'),
     inviteBanner: $('#inviteBanner'),
 
@@ -4477,6 +4481,7 @@
   /* ── Экран входа ─────────────────────────────────────────────── */
 
   function updateAuthUi() {
+    if (els.authCodeBlock) els.authCodeBlock.hidden = !state.awaitingCode;
     const mode = state.authTab;
     const register = mode === 'register';
     const recover = mode === 'recover';
@@ -4591,6 +4596,13 @@
         els.authError.hidden = false;
         els.authResend.hidden = false;
         els.authResend.dataset.email = email;
+        els.authCodeBlock.hidden = false;
+        els.authCodeHint.textContent =
+          'Письмо с кодом отправлено на ' + email + '. Введите 6 цифр (если в письме только ссылка — просто нажмите её).';
+        els.authCode.value = '';
+        els.authCode.dataset.email = email;
+        state.awaitingCode = email;
+        els.authCode.focus();
         return;
       }
 
@@ -5266,6 +5278,41 @@
       updateAuthUi();
     });
 
+    els.authCodeSubmit.addEventListener('click', async () => {
+      const email = els.authCode.dataset.email || els.authForm.elements.email.value.trim();
+      const code = String(els.authCode.value || '').replace(/\D/g, '');
+      if (code.length !== 6) {
+        els.authError.textContent = 'Код состоит из 6 цифр';
+        els.authError.hidden = false;
+        return;
+      }
+      els.authCodeSubmit.disabled = true;
+      try {
+        const result = await Api.verifySignupCode(email, code);
+        state.awaitingCode = null;
+        state.user = result.user;
+        state.trees = result.trees;
+        hideAuth();
+        applyMode();
+        renderAccount();
+        renderTreeSwitcher();
+        if (!state.trees.length) await createTree();
+        else await openTree(state.trees[0].id);
+        toast('Почта подтверждена — добро пожаловать!');
+      } catch (error) {
+        els.authError.textContent = error.message;
+        els.authError.hidden = false;
+      } finally {
+        els.authCodeSubmit.disabled = false;
+      }
+    });
+    els.authCode.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        els.authCodeSubmit.click();
+      }
+    });
+
     els.authResend.addEventListener('click', async () => {
       const email = els.authResend.dataset.email || els.authForm.elements.email.value.trim();
       if (!email) return;
@@ -5895,11 +5942,38 @@
     if (message) toast(message);
   }
 
+  function finishSignIn(result) {
+    state.user = result.user;
+    state.trees = result.trees;
+    hideAuth();
+    applyMode();
+    renderAccount();
+    renderTreeSwitcher();
+    if (!state.trees.length) return createTree();
+    return openTree(state.trees[0].id);
+  }
+
   async function boot() {
     // ссылка из письма о восстановлении пароля
     if (Api.ready && Api.ready() && Api.acceptRecoveryLink && Api.acceptRecoveryLink()) {
       showRecovery();
       return;
+    }
+
+    // подтверждение почты по ссылке из письма: #access_token=…
+    if (Api.ready && Api.ready() && Api.acceptAuthHash) {
+      const kind = Api.acceptAuthHash();
+      if (kind) {
+        try {
+          const me = await Api.me();
+          await finishSignIn({ user: me.user, trees: me.trees });
+          toast('Почта подтверждена — добро пожаловать!');
+          return;
+        } catch (error) {
+          showAuth('login');
+          return;
+        }
+      }
     }
 
     const inviteToken = readInviteToken();
