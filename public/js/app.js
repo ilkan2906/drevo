@@ -420,7 +420,7 @@
   function ensureLayoutWorker() {
     if (layoutWorker || typeof Worker === 'undefined') return layoutWorker;
     try {
-      layoutWorker = new Worker(new URL('js/layout.worker.js', location.href).href.split('?')[0] + '?v=20261213g');
+      layoutWorker = new Worker(new URL('js/layout.worker.js', location.href).href.split('?')[0] + '?v=20261213h');
       layoutWorker.onmessage = (event) => {
         const message = event.data || {};
         const resolve = layoutWaiting.get(message.id);
@@ -2837,8 +2837,8 @@
     const tools =
       '<div class="view__tools">' +
         '<button type="button" class="btn" data-gedcom-export="1">Скачать GEDCOM</button>' +
-        '<button type="button" class="btn" data-gedcom-import="1">Загрузить GEDCOM</button>' +
-        '<span class="view__hint" style="margin:0">GEDCOM — общий формат родословных (MyHeritage, Gramps, FamilySearch)</span>' +
+        '<button type="button" class="btn" data-gedcom-import="1">Загрузить файл (GEDCOM или архив)</button>' +
+        '<span class="view__hint" style="margin:0">GEDCOM — общий формат родословных: famiry, MyHeritage, Gramps, FamilySearch</span>' +
       '</div>';
 
     if (state.mode !== 'remote') {
@@ -2865,6 +2865,11 @@
                 (current
                   ? '<span class="chip chip--muted">текущее</span>'
                   : '<button type="button" class="btn" data-open-tree="' + attr(tree.id) + '">Открыть</button>') +
+                '<button type="button" class="btn" data-export-tree="' + attr(tree.id) + '" data-tip="Скачать это древо в GEDCOM">Экспорт GEDCOM</button>' +
+                '<button type="button" class="btn" data-archive-tree="' + attr(tree.id) + '" data-tip="Полная копия древа файлом .json">Архив</button>' +
+                (tree.role === 'owner'
+                  ? '<button type="button" class="btn btn--danger" data-delete-tree="' + attr(tree.id) + '">Удалить</button>'
+                  : '') +
               '</div>' +
             '</div>'
           );
@@ -2872,6 +2877,54 @@
         .join('') +
       '<button type="button" class="btn btn--block" data-new-tree="1">＋ Новое древо</button>'
     );
+  }
+
+  /** Скачивает GEDCOM или JSON-архив любого из своих деревьев. */
+  async function exportTreeById(treeId, format) {
+    try {
+      const data = await Api.getTree(treeId);
+      const title = data.tree.title || 'Семейное древо';
+      if (format === 'json') {
+        downloadBlob(
+          'drevo-arhiv-' + todayStamp() + '.json',
+          JSON.stringify({ app: 'drevo', title: title, exportedAt: new Date().toISOString(), persons: data.persons }, null, 2),
+          'application/json;charset=utf-8'
+        );
+        toast('Архив сохранён — его можно загрузить обратно через «Загрузить файл»');
+        return;
+      }
+      const Gedcom = window.DrevoGedcom;
+      if (!Gedcom) {
+        toast('Модуль GEDCOM не загружен');
+        return;
+      }
+      const text = Gedcom.toGedcom({ persons: data.persons });
+      downloadBlob('drevo-' + todayStamp() + '.ged', text, 'text/plain;charset=utf-8');
+      toast('GEDCOM сохранён — откроется в famiry, MyHeritage, Gramps');
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  async function deleteTreeById(treeId, title) {
+    const tree = state.trees.find((item) => item.id === treeId);
+    if (!tree || tree.role !== 'owner') {
+      toast('Удалить древо может только владелец');
+      return;
+    }
+    if (!window.confirm('Удалить древо «' + title + '» со всеми людьми и доступом?\nОтменить это будет нельзя.')) return;
+    try {
+      await Api.deleteTree(treeId);
+      await refreshTrees();
+      if (state.treeId === treeId) {
+        if (state.trees.length) await openTree(state.trees[0].id);
+        else await createTree();
+      }
+      renderSection();
+      toast('Древо удалено');
+    } catch (error) {
+      toast(error.message);
+    }
   }
 
   /* ── Места на карте ──────────────────────────────────────────── */
@@ -4139,6 +4192,18 @@
     reader.readAsText(file, 'utf-8');
   }
 
+  function parseImportedFile(text, fileName) {
+    const trimmed = String(text || '').trim();
+    if (/\.json$/i.test(fileName || '') || trimmed.startsWith('{')) {
+      const data = JSON.parse(trimmed);
+      if (!data || !Array.isArray(data.persons)) throw new Error('в архиве нет списка людей');
+      return { persons: data.persons, title: data.title || 'Импортированное древо' };
+    }
+    const parsed = window.DrevoGedcom.fromGedcom(trimmed);
+    if (!parsed.persons.length) throw new Error('пустой файл');
+    return { persons: parsed.persons, title: 'Импортированное древо' };
+  }
+
   function importGedcom(file) {
     const reader = new FileReader();
     reader.onload = () => {
@@ -4147,24 +4212,44 @@
           toast('Режим «Только просмотр»: импорт недоступен');
           return;
         }
-        const parsed = window.DrevoGedcom.fromGedcom(String(reader.result));
-        if (!parsed.persons.length) throw new Error('пустой файл');
-        const ok = window.confirm(
-          'Импортировать ' + parsed.persons.length + ' человек из GEDCOM?\n\nТекущее содержимое древа будет заменено (Ctrl+Z отменит).'
-        );
-        if (!ok) return;
+        const result = parseImportedFile(String(reader.result), file.name);
+        const persons = result.persons;
+        const intoNew = state.mode === 'remote'
+          ? window.confirm(
+              'Найдено ' + persons.length + ' человек.\n\n' +
+              'ОК — создать из файла НОВОЕ древо.\nОтмена — заменить людей в текущем древе.'
+            )
+          : false;
+
+        if (intoNew) {
+          Api.createTree('Импорт: ' + (file.name || 'древо').replace(/\.[^.]+$/, ''))
+            .then(async (created) => {
+              await refreshTrees();
+              await openTree(created.tree.id);
+              state.family.persons = persons;
+              state.selectedId = null;
+              dirty = true;
+              save();
+              await flushSave();
+              render({ fit: true });
+              toast('Создано новое древо: ' + persons.length + ' человек');
+            })
+            .catch((error) => toast(error.message));
+          return;
+        }
+
         pushHistory();
-        state.family.persons = parsed.persons;
+        state.family.persons = persons;
         state.selectedId = null;
         closePanel();
         save();
         render({ fit: true });
-        toast('Импортировано ' + parsed.persons.length + ' человек');
+        toast('Импортировано ' + persons.length + ' человек');
       } catch (error) {
-        toast('Не удалось прочитать GEDCOM: ' + error.message);
+        toast('Не удалось прочитать файл: ' + error.message);
       }
     };
-    reader.readAsText(file);
+    reader.readAsText(file, 'utf-8');
   }
 
   /* ── Объединение дублей ─────────────────────────────────────── */
@@ -5931,6 +6016,23 @@
         return;
       }
       if (event.target.closest('[data-new-tree]')) createTree();
+      const exportBtn = event.target.closest('[data-export-tree]');
+      if (exportBtn) {
+        exportTreeById(exportBtn.dataset.exportTree, 'ged').catch((error) => toast(error.message));
+        return;
+      }
+      const archiveBtn = event.target.closest('[data-archive-tree]');
+      if (archiveBtn) {
+        exportTreeById(archiveBtn.dataset.archiveTree, 'json').catch((error) => toast(error.message));
+        return;
+      }
+      const deleteBtn = event.target.closest('[data-delete-tree]');
+      if (deleteBtn) {
+        const id = deleteBtn.dataset.deleteTree;
+        const found = state.trees.find((item) => item.id === id);
+        deleteTreeById(id, found ? found.title : '');
+        return;
+      }
     });
 
     els.form.elements.alive.addEventListener('change', syncAliveFields);
@@ -6137,7 +6239,10 @@
           toast('Режим «Только просмотр»: импорт недоступен');
           return;
         }
-        els.gedFile.click();
+        if (els.gedFile) {
+          els.gedFile.accept = '.ged,.gedcom,.json,text/plain,application/json';
+          els.gedFile.click();
+        }
         return;
       }
       const mergeButton = event.target.closest('[data-merge]');
