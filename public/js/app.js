@@ -420,7 +420,7 @@
   function ensureLayoutWorker() {
     if (layoutWorker || typeof Worker === 'undefined') return layoutWorker;
     try {
-      layoutWorker = new Worker(new URL('js/layout.worker.js', location.href).href.split('?')[0] + '?v=20261213h');
+      layoutWorker = new Worker(new URL('js/layout.worker.js', location.href).href.split('?')[0] + '?v=20261213i');
       layoutWorker.onmessage = (event) => {
         const message = event.data || {};
         const resolve = layoutWaiting.get(message.id);
@@ -1263,13 +1263,14 @@
     els.kinQuery.value = '';
     els.kinChosen.hidden = true;
     state.kinPickedId = null;
-    const fullParents = bloodParentsOf(anchor).length >= 2;
     for (const key of ['father', 'mother']) {
       const button = els.kinModal.querySelector('[data-kin-rel="' + key + '"]');
       if (!button) continue;
-      button.classList.toggle('kin__btn--muted', fullParents);
-      button.disabled = fullParents;
-      button.title = fullParents ? 'Оба кровных родителя уже есть' : '';
+      const sex = key === 'father' ? 'm' : 'f';
+      const reason = parentBlockReason(anchor, sex);
+      button.classList.toggle('kin__btn--muted', !!reason);
+      button.disabled = !!reason;
+      button.title = reason || '';
     }
     setKinTab('new');
     els.kinModal.hidden = false;
@@ -1294,11 +1295,23 @@
     els.kinQuery.placeholder = 'Поиск по имени, фамилии…';
 
     // на вкладке «из базы» родство выбирается после выбора человека
+    const anchor = personById(state.kinAnchorId);
     for (const button of els.kinModal.querySelectorAll('[data-kin-rel]')) {
       button.classList.remove('kin__btn--chosen');
-      if (button.dataset.kinRel === 'none') continue;
-      button.disabled = tab === 'existing';
-      button.classList.toggle('kin__btn--muted', tab === 'existing');
+      const key = button.dataset.kinRel;
+      if (key === 'none') continue;
+      if (tab === 'existing') {
+        button.disabled = true;
+        button.classList.add('kin__btn--muted');
+        continue;
+      }
+      const relation = KIN_RELATIONS[key];
+      const reason = relation && relation.kind === 'parent' && anchor
+        ? parentBlockReason(anchor, relation.sex)
+        : '';
+      button.disabled = !!reason;
+      button.classList.toggle('kin__btn--muted', !!reason);
+      button.title = reason || '';
     }
     if (tab === 'existing') renderKinList('');
   }
@@ -1353,8 +1366,7 @@
       .filter((key) => key !== 'none')
       .map((key) => {
         const relation = KIN_RELATIONS[key];
-        const blocked =
-          relation.kind === 'parent' && bloodParentsOf(anchor).length >= 2;
+        const blocked = relation.kind === 'parent' && !!parentBlockReason(anchor, relation.sex);
         return (
           '<button type="button" class="kin__role" data-kin-link="' + key + '"' +
           (blocked ? ' disabled' : '') + '>' + relation.label + '</button>'
@@ -1371,6 +1383,11 @@
     pushHistory();
 
     if (relation.kind === 'parent') {
+      const reason = parentBlockReason(anchor, person.sex);
+      if (reason) {
+        toast(reason);
+        return;
+      }
       anchor.parents = unique((anchor.parents || []).concat([person.id]));
       const other = (anchor.parents || []).map(personById).filter(Boolean).find((item) => item.id !== person.id);
       if (other) {
@@ -1411,9 +1428,12 @@
     const relation = KIN_RELATIONS[relationKey];
     if (!relation) return;
 
-    if (relation.kind === 'parent' && bloodParentsOf(anchor).length >= 2) {
-      toast('У этого человека уже есть оба кровных родителя. Второго отца или мать можно добавить только как опекуна или приёмного родителя.');
-      return;
+    if (relation.kind === 'parent') {
+      const reason = parentBlockReason(anchor, relation.sex);
+      if (reason) {
+        toast(reason + '. Третьего родителя можно добавить только как опекуна или приёмного.');
+        return;
+      }
     }
 
     if (state.kinTab === 'existing') {
@@ -2203,6 +2223,30 @@
     }
   }
 
+
+  /** Кровные родители (опекуны и приёмные не считаются). */
+  function bloodParentPersons(person) {
+    const types = (person && person.parentTypes) || {};
+    return ((person && person.parents) || [])
+      .filter((id) => {
+        const type = types[id];
+        return type !== 'adoptive' && type !== 'foster';
+      })
+      .map(personById)
+      .filter(Boolean);
+  }
+
+  /** Причина запрета добавить кровного родителя пола sex ('m' | 'f' | ''). Пусто — можно. */
+  function parentBlockReason(person, sex) {
+    const list = bloodParentPersons(person);
+    if (list.length >= 2) return 'У этого человека уже есть оба кровных родителя';
+    if ((sex === 'm' || sex === 'f') && list.some((item) => item.sex === sex)) {
+      return (sex === 'm' ? 'Отец' : 'Мать') + ' уже указан' + (sex === 'f' ? 'а' : '') +
+        ' — можно добавить только опекуна или приёмного родителя';
+    }
+    return '';
+  }
+
   /** Опекун или приёмный родитель не занимает место кровного. */
   function bloodParentsOf(person) {
     const types = (person && person.parentTypes) || {};
@@ -2257,6 +2301,15 @@
     if (problem) {
       showFormError(problem);
       return;
+    }
+
+    if (state.ctx && state.ctx.mode === 'create' && state.ctx.kind === 'parent' && state.ctx.anchorId) {
+      const anchor = personById(state.ctx.anchorId);
+      const reason = anchor ? parentBlockReason(anchor, data.sex) : '';
+      if (reason) {
+        showFormError({ field: 'sex', message: reason });
+        return;
+      }
     }
 
     if (state.moderate && state.mode === 'remote' && state.role !== 'owner') {

@@ -2,7 +2,7 @@
 self.onmessage = function (event) {
   var data = event.data || {};
   try {
-    importScripts('layout.js?v=20261213h');
+    importScripts('layout.js?v=20261213i');
     var tree = self.TreeLayout.compute({ persons: data.persons }, data.options || {});
     self.postMessage({ id: data.id, tree: tree });
   } catch (error) {

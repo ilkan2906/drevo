@@ -161,7 +161,7 @@ check('миграция 0008 добавляет life_status', /add column if not
 check('родитель добавляется выше ребёнка (связь в правильную сторону)', /kind === 'parent'\) \{\s*anchor\.parents = unique/.test(app));
 check('есть проверка формата даты', /function dateProblem/.test(app));
 check('проверки применяются при сохранении', /const problem = validatePerson\(form, data\)/.test(app));
-check('нельзя добавить третьего кровного родителя', /bloodParentsOf\(anchor\)\.length >= 2/.test(app));
+check('нельзя добавить второго отца или мать', /function parentBlockReason/.test(app) && /parentBlockReason\(anchor, relation\.sex\)/.test(app));
 check('брат без родителей ведёт к добавлению родителя', /pendingSibling/.test(app));
 check('пол в «Основном»', /data-editor-pane="main"[\s\S]{0,6000}name="sex"/.test(html));
 check('в большом окне нет кнопок ＋ Родитель', !html.includes('data-editor-add'));
@@ -211,6 +211,12 @@ check('автоотправка дайджеста раз в неделю', /may
 check('поле ввода кода есть', html.includes('id="authCode"') && html.includes('id="authCodeSubmit"'));
 check('код проверяется через verify', /verifySignupCode/.test(read('public/js/api.js')));
 check('вход по ссылке из письма', /acceptAuthHash/.test(read('public/js/api.js')) && /acceptAuthHash/.test(app));
+
+
+/* один отец и одна мать */
+check('в пикере отец/мать блокируются по полу', /parentBlockReason\(anchor, relation\.sex\)/.test(app) && /button\.disabled = !!reason/.test(app));
+check('форма не даст создать второго отца', /state\.ctx\.kind === 'parent'[\s\S]{0,160}parentBlockReason\(anchor, data\.sex\)/.test(app));
+check('связывание из базы проверяет пол родителя', /parentBlockReason\(anchor, person\.sex\)/.test(app));
 
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
 process.exit(failed ? 1 : 0);
