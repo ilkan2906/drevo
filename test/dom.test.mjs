@@ -142,7 +142,8 @@ check('плюс на карточке открывает пикер', /act === '
 check('большое окно открывается по карандашу', /function openPerson/.test(app) && /act === 'edit'[\s\S]{0,120}openForm/.test(app));
 check('есть режим просмотра', /context\.mode !== 'view'/.test(app) && /els\.form\.classList\.add\('is-readonly'\)/.test(app));
 check('в окне есть кнопки Редактировать и Сохранить', html.includes('id="btnFormEdit"') && html.includes('id="btnFormSubmit"'));
-check('тёмная тема без кислотно-зелёного', !css.includes('--accent: #57b894') && /\[data-theme="dark"\][\s\S]{0,260}--accent: #7aa2f7/.test(css));
+check('тёмная тема без кислотно-зелёного', !css.includes('--accent: #57b894') && /\[data-theme="dark"\][\s\S]{0,320}--accent: #6ea8ff/.test(css));
+check('светлая тема в синей гамме famiry', /:root \{[\s\S]{0,400}--accent: #2f6fed/.test(css));
 check('цвета пикера и фото берутся из темы', /\.editor__photo \{[\s\S]{0,200}var\(--accent-soft\)/.test(css));
 
 
@@ -217,6 +218,17 @@ check('вход по ссылке из письма', /acceptAuthHash/.test(read
 check('в пикере отец/мать блокируются по полу', /parentBlockReason\(anchor, relation\.sex\)/.test(app) && /button\.disabled = !!reason/.test(app));
 check('форма не даст создать второго отца', /state\.ctx\.kind === 'parent'[\s\S]{0,160}parentBlockReason\(anchor, data\.sex\)/.test(app));
 check('связывание из базы проверяет пол родителя', /parentBlockReason\(anchor, person\.sex\)/.test(app));
+
+
+/* окно связей, родство в карточке, география, события */
+check('окно редактирования связей есть', html.includes('id="relationsModal"') && /function openRelations/.test(app));
+check('меню связи открывает окно', /action === 'relations'[\s\S]{0,80}openRelations\(id\)/.test(app));
+check('родство с главной персоной в окне', html.includes('id="editorKin"') && /kinshipTerms\(state\.family\.persons, state\.selfId\)/.test(app));
+check('окно определения географии', html.includes('id="geoModal"') && /function openGeo/.test(app) && /nominatim\.openstreetmap\.org/.test(app));
+check('кнопки карты у мест', (html.match(/data-geo-for=/g) || []).length === 4);
+check('таблица событий как в оригинале', /events-table/.test(app) && html.includes('eventMention') && html.includes('eventTags'));
+check('типы событий расширены', /Усыновление\/Удочерение/.test(html) && /Венчание/.test(html));
+check('миграция 0012 добавляет упоминания и теги', /add column if not exists mentions/.test(read('supabase/migrations/0012_event_mentions_tags.sql')));
 
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
 process.exit(failed ? 1 : 0);

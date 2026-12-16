@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="css/styles.css?v=20261213i">
+<link rel="stylesheet" href="css/styles.css?v=20261213j">
 </head>
 <body>
 
@@ -147,6 +147,43 @@
 </main>
 
 <!-- Карточка человека: создать / изменить -->
+<!-- Редактирование связей -->
+<div class="modal" id="relationsModal" hidden>
+  <div class="dialog relations-dialog">
+    <div class="relations-head">
+      <h2 class="relations-title"><span aria-hidden="true">🔗</span> Редактирование связей</h2>
+      <button type="button" class="icon-btn" id="relationsClose" aria-label="Закрыть">×</button>
+    </div>
+    <div class="relations-bar">
+      <span class="relations-col">Персона</span>
+      <span class="relations-col">Связь</span>
+      <button type="button" class="btn btn--primary btn--small" id="relationsAdd">＋ Новая связь</button>
+    </div>
+    <div class="relations-list" id="relationsList"></div>
+  </div>
+</div>
+
+<!-- Определение географии -->
+<div class="modal" id="geoModal" hidden>
+  <div class="geo-dialog">
+    <aside class="geo-panel">
+      <h2 class="geo-title">Определение географии</h2>
+      <div class="geo-search">
+        <span aria-hidden="true">📍</span>
+        <input id="geoQuery" placeholder="Населённый пункт или координаты" autocomplete="off">
+        <button type="button" class="icon-btn" id="geoSearchBtn" aria-label="Найти">🔍</button>
+      </div>
+      <p class="geo-hint">Введите название населённого пункта и область, край или республику, затем нажмите Enter или значок лупы.<br>Например: Ефремов, Тульская область или 53.148, 38.099</p>
+      <div class="geo-results" id="geoResults"></div>
+      <button type="button" class="btn btn--primary btn--block" id="geoPick">Выбрать местоположение</button>
+    </aside>
+    <div class="geo-map-wrap">
+      <button type="button" class="icon-btn geo-close" id="geoClose" aria-label="Закрыть">×</button>
+      <div class="geo-map" id="geoMap"></div>
+    </div>
+  </div>
+</div>
+
 <!-- Аккаунт и безопасность -->
 <div class="modal" id="accountModal" hidden>
   <div class="dialog dialog--export">
@@ -333,6 +370,7 @@
       <header class="editor__head">
         <h2 class="editor__title" id="dialogTitle">Новый человек</h2>
         <span class="editor__age" id="editorAge" hidden></span>
+        <span class="editor__kin" id="editorKin" hidden></span>
         <button type="button" class="icon-btn editor__close" id="btnCancelTop" aria-label="Закрыть без сохранения">×</button>
       </header>
       <p class="dialog__hint" id="linkHint"></p>
@@ -388,11 +426,17 @@
             <div class="grid">
               <label class="field">
                 <span>Место рождения</span>
-                <input name="birthPlace" autocomplete="off" maxlength="200" placeholder="город">
+                <div class="field__row">
+                  <input name="birthPlace" autocomplete="off" maxlength="200" placeholder="город">
+                  <button type="button" class="btn geo-btn" data-geo-for="birthPlace" title="Выбрать место на карте" aria-label="Выбрать место на карте">🗺</button>
+                </div>
               </label>
               <label class="field">
                 <span>Место проживания</span>
-                <input name="residence" autocomplete="off" maxlength="200" placeholder="город, страна">
+                <div class="field__row">
+                  <input name="residence" autocomplete="off" maxlength="200" placeholder="город, страна">
+                  <button type="button" class="btn geo-btn" data-geo-for="residence" title="Выбрать место на карте" aria-label="Выбрать место на карте">🗺</button>
+                </div>
               </label>
               <label class="field">
                 <span>Пол</span>
@@ -435,11 +479,17 @@
             <div class="grid">
               <label class="field">
                 <span>Место смерти</span>
-                <input name="deathPlace" autocomplete="off" maxlength="200" placeholder="город">
+                <div class="field__row">
+                  <input name="deathPlace" autocomplete="off" maxlength="200" placeholder="город">
+                  <button type="button" class="btn geo-btn" data-geo-for="deathPlace" title="Выбрать место на карте" aria-label="Выбрать место на карте">🗺</button>
+                </div>
               </label>
               <label class="field">
                 <span>Место захоронения</span>
-                <input name="burialPlace" autocomplete="off" maxlength="200" placeholder="кладбище, город">
+                <div class="field__row">
+                  <input name="burialPlace" autocomplete="off" maxlength="200" placeholder="кладбище, город">
+                  <button type="button" class="btn geo-btn" data-geo-for="burialPlace" title="Выбрать место на карте" aria-label="Выбрать место на карте">🗺</button>
+                </div>
               </label>
             </div>
           </section>
@@ -483,7 +533,7 @@
         <div class="editor__pane" data-editor-pane="events" hidden>
           <p class="share-subtitle">События человека</p>
           <div id="editorEvents" class="editor__list"></div>
-          <button type="button" class="btn btn--block" id="editorAddEvent">＋ Событие</button>
+          <button type="button" class="btn btn--primary editor__add-event" id="editorAddEvent">＋ Создать новое</button>
         </div>
 
         <div class="editor__pane" data-editor-pane="stories" hidden>
@@ -667,43 +717,94 @@
 </div>
 
 <div class="modal" id="eventModal" hidden>
-  <form class="dialog" id="eventForm" novalidate>
+  <form class="dialog dialog--event" id="eventForm" novalidate>
     <h2 class="dialog__title" id="eventTitle">Новое событие</h2>
     <p class="dialog__hint" id="eventHint"></p>
-    <div class="grid">
+
+    <label class="field field--wide">
+      <span>Тип события</span>
+      <select name="kind">
+        <option value="marriage">Брак</option>
+        <option value="wedding">Венчание</option>
+        <option value="service">Военная служба</option>
+        <option value="will">Завещание</option>
+        <option value="baptism">Крещение</option>
+        <option value="baptism-adult">Крещение (взрослый)</option>
+        <option value="education">Обучение</option>
+        <option value="graduation">Окончание учебного заведения</option>
+        <option value="divorce-filing">Подача на развод</option>
+        <option value="burial">Похороны</option>
+        <option value="residence">Проживание</option>
+        <option value="divorce">Развод</option>
+        <option value="birth">Рождение</option>
+        <option value="death">Смерть</option>
+        <option value="adoption">Усыновление/Удочерение</option>
+        <option value="move">Переезд</option>
+        <option value="work">Работа</option>
+        <option value="other">Другое</option>
+      </select>
+    </label>
+
+    <div class="grid event-date">
       <label class="field">
-        <span>Что произошло</span>
-        <select name="kind">
-          <option value="birth">Рождение</option>
-          <option value="baptism">Крещение</option>
-          <option value="marriage">Брак</option>
-          <option value="divorce">Развод</option>
-          <option value="move">Переезд</option>
-          <option value="education">Обучение</option>
-          <option value="service">Служба</option>
-          <option value="work">Работа</option>
-          <option value="death">Смерть</option>
-          <option value="burial">Похороны</option>
-          <option value="other">Другое</option>
+        <span>Тип даты</span>
+        <select name="dateType" id="eventDateType">
+          <option value="exact">Дата</option>
+          <option value="about">≈ около</option>
+          <option value="before">до</option>
+          <option value="after">после</option>
+          <option value="free">Только год / текст</option>
         </select>
       </label>
       <label class="field">
-        <span>Дата</span>
-        <input name="date" placeholder="12.06.1950" maxlength="60">
+        <span>День</span>
+        <select name="day" id="eventDay"><option value="">—</option></select>
       </label>
-      <label class="field field--wide">
-        <span>Место</span>
-        <input name="place" maxlength="200">
+      <label class="field">
+        <span>Месяц</span>
+        <select name="month" id="eventMonth">
+          <option value="">—</option>
+          <option value="1">январь</option><option value="2">февраль</option><option value="3">март</option>
+          <option value="4">апрель</option><option value="5">май</option><option value="6">июнь</option>
+          <option value="7">июль</option><option value="8">август</option><option value="9">сентябрь</option>
+          <option value="10">октябрь</option><option value="11">ноябрь</option><option value="12">декабрь</option>
+        </select>
       </label>
-      <label class="field field--wide">
-        <span>Заметка</span>
-        <textarea name="note" rows="2" maxlength="1000"></textarea>
+      <label class="field">
+        <span>Год</span>
+        <input name="year" maxlength="4" inputmode="numeric" placeholder="1950">
       </label>
     </div>
+
+    <label class="field field--wide">
+      <span>Где</span>
+      <div class="field__row">
+        <input name="place" id="eventPlace" maxlength="200" placeholder="город, село">
+        <button type="button" class="btn geo-btn" id="eventPlaceGeo" title="Выбрать на карте">🗺</button>
+      </div>
+    </label>
+
+    <label class="field field--wide">
+      <span>Упомянуть персону</span>
+      <select name="mention" id="eventMention"></select>
+    </label>
+
+    <div class="event-main" id="eventMainChip"></div>
+
+    <label class="field field--wide">
+      <span>Примечание к событию</span>
+      <input name="note" maxlength="500" placeholder="комментарий">
+    </label>
+
+    <label class="field field--wide">
+      <span>Теги <em class="field__hint">через запятую</em></span>
+      <input name="tags" id="eventTags" maxlength="200" placeholder="свадьба, Казань">
+    </label>
+
     <p class="dialog__error" id="eventError" hidden></p>
     <div class="dialog__actions">
       <button type="button" class="btn" id="eventCancel">Отмена</button>
-      <button type="submit" class="btn btn--primary">Сохранить</button>
+      <button type="submit" class="btn btn--primary">Сохранить запись</button>
     </div>
   </form>
 </div>
@@ -760,12 +861,12 @@
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 <input type="file" id="gedFile" accept=".ged,text/plain" hidden>
 
-<script src="js/demo-data.js?v=20261213i"></script>
-<script src="js/layout.js?v=20261213i"></script>
-<script src="js/insights.js?v=20261213i"></script>
-<script src="js/gedcom.js?v=20261213i"></script>
-<script src="js/config.js?v=20261213i"></script>
-<script src="js/api.js?v=20261213i"></script>
-<script src="js/app.js?v=20261213i"></script>
+<script src="js/demo-data.js?v=20261213j"></script>
+<script src="js/layout.js?v=20261213j"></script>
+<script src="js/insights.js?v=20261213j"></script>
+<script src="js/gedcom.js?v=20261213j"></script>
+<script src="js/config.js?v=20261213j"></script>
+<script src="js/api.js?v=20261213j"></script>
+<script src="js/app.js?v=20261213j"></script>
 </body>
 </html>

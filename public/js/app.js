@@ -142,6 +142,14 @@
   exportModal: $('#exportModal'),
   exportTabs: $('#exportTabs'),
   exportList: $('#exportList'),
+  relationsModal: $('#relationsModal'),
+  relationsList: $('#relationsList'),
+  geoModal: $('#geoModal'),
+  geoQuery: $('#geoQuery'),
+  geoSearchBtn: $('#geoSearchBtn'),
+  geoPick: $('#geoPick'),
+  geoResults: $('#geoResults'),
+  geoMap: $('#geoMap'),
   accountModal: $('#accountModal'),
   mailModal: $('#mailModal'),
   mailProvider: $('#mailProvider'),
@@ -420,7 +428,7 @@
   function ensureLayoutWorker() {
     if (layoutWorker || typeof Worker === 'undefined') return layoutWorker;
     try {
-      layoutWorker = new Worker(new URL('js/layout.worker.js', location.href).href.split('?')[0] + '?v=20261213i');
+      layoutWorker = new Worker(new URL('js/layout.worker.js', location.href).href.split('?')[0] + '?v=20261213j');
       layoutWorker.onmessage = (event) => {
         const message = event.data || {};
         const resolve = layoutWaiting.get(message.id);
@@ -1079,21 +1087,45 @@
       loadExtras().then(() => renderEditorEvents(personById(person.id)));
       return;
     }
-    const list = state.events.filter((event) => event.personId === person.id);
-    els.editorEvents.innerHTML = list.length
-      ? list
-          .map(
-            (event) =>
-              '<div class="editor__row">' +
-                '<span class="editor__row-main">' + attr(kindLabel(event.kind)) + '</span>' +
-                '<span class="editor__row-sub">' + attr([event.date, event.place].filter(Boolean).join(' · ') || '—') + '</span>' +
-                (canEdit() && state.mode === 'remote'
-                  ? '<button type="button" class="icon-btn icon-btn--danger" data-editor-event-del="' + attr(event.id) + '" title="Удалить">×</button>'
-                  : '') +
-              '</div>'
-          )
-          .join('')
-      : '<p class="editor__empty">Событий пока нет — брак, переезд, служба, учёба</p>';
+    const all = state.events.filter(
+      (event) => event.personId === person.id || (event.mentions || []).indexOf(person.id) !== -1
+    );
+    if (!all.length) {
+      els.editorEvents.innerHTML = '<p class="editor__empty">Событий пока нет — нажмите «Создать новое»</p>';
+      return;
+    }
+    const rows = all
+      .map((event) => {
+        const people = [event.personId].concat(event.mentions || []).filter(Boolean);
+        const mentionsHtml = people
+          .map((id) => {
+            const rel = personById(id);
+            if (!rel) return '';
+            return '<span class="event-mention"><b>' + attr(initialsOf(rel)) + '</b> ' + attr(nameOf(rel)) + '</span>';
+          })
+          .join('');
+        const tagsHtml = (event.tags || []).map((tag) => '<span class="event-tag">#' + attr(tag) + '</span>').join(' ');
+        return (
+          '<tr>' +
+            '<td>' + attr(event.date || '—') + '</td>' +
+            '<td><b>' + attr(kindLabel(event.kind)) + '</b></td>' +
+            '<td>' + attr(event.place || '—') + '</td>' +
+            '<td>' + (mentionsHtml || '—') + '</td>' +
+            '<td>' + (tagsHtml || '—') + '</td>' +
+            '<td class="event-row-actions">' +
+              (canEdit() && state.mode === 'remote'
+                ? '<button type="button" class="icon-btn" data-editor-event-edit="' + attr(event.id) + '" title="Изменить">✎</button>' +
+                  '<button type="button" class="icon-btn icon-btn--danger" data-editor-event-del="' + attr(event.id) + '" title="Удалить">×</button>'
+                : '') +
+            '</td>' +
+          '</tr>'
+        );
+      })
+      .join('');
+    els.editorEvents.innerHTML =
+      '<table class="events-table"><thead><tr>' +
+        '<th>Дата</th><th>Событие</th><th>География события</th><th>Упоминания</th><th>Теги</th><th></th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
   }
 
   function renderEditorStories(person) {
@@ -1571,8 +1603,7 @@
       focusPerson(id, Math.max(state.view.k, 0.8));
       toast('Древо перестроено от ' + nameOf(personById(id)));
     } else if (action === 'relations') {
-      select(id);
-      toast('Связи редактируются в карточке справа');
+      openRelations(id);
     } else if (action === 'nonrelatives') {
       state.checkFilter = 'no-family';
       openSection('check');
@@ -2105,6 +2136,14 @@
 
     const photo = person ? initialsOf(person) : '👤';
     if (els.editorInitials) els.editorInitials.textContent = photo;
+    const kinChip = document.getElementById('editorKin');
+    if (kinChip) {
+      const relation = person && state.selfId && person.id !== state.selfId
+        ? ((I.kinshipTerms(state.family.persons, state.selfId) || new Map()).get(person.id) || '')
+        : person && person.id === state.selfId ? 'это вы' : '';
+      kinChip.hidden = !relation;
+      kinChip.textContent = relation;
+    }
     const years = person ? I.ageNow(person) : null;
     els.editorAge.hidden = !years;
     els.editorAge.textContent = years ? years + ' ' + plural(years, 'год', 'года', 'лет') : '';
@@ -3255,6 +3294,221 @@
 
 
 
+
+  /* ── Редактирование связей ───────────────────────────────────── */
+
+  function relationsOf(person) {
+    const list = [];
+    const add = (rel, kind, type) => {
+      if (list.some((item) => item.person.id === rel.id && item.type === type)) return;
+      list.push({ person: rel, kind: kind, type: type });
+    };
+    for (const id of person.parents || []) {
+      const rel = personById(id);
+      if (rel) add(rel, rel.sex === 'f' ? 'Мать' : rel.sex === 'm' ? 'Отец' : 'Родитель', 'parent');
+    }
+    for (const id of spouseIdsOf(person)) {
+      const rel = personById(id);
+      if (rel) add(rel, rel.sex === 'f' ? 'Супруга' : rel.sex === 'm' ? 'Супруг' : 'Партнёр', 'spouse');
+    }
+    for (const child of childrenOf(person.id)) {
+      add(child, child.sex === 'f' ? 'Дочь' : child.sex === 'm' ? 'Сын' : 'Ребёнок', 'child');
+    }
+    for (const parentId of person.parents || []) {
+      for (const sibling of childrenOf(parentId)) {
+        if (sibling.id === person.id) continue;
+        add(sibling, sibling.sex === 'f' ? 'Сестра' : sibling.sex === 'm' ? 'Брат' : 'Брат/сестра', 'sibling');
+      }
+    }
+    return list;
+  }
+
+  function openRelations(personId) {
+    if (!personById(personId)) return;
+    closeForm();
+    state.relationsPersonId = personId;
+    state.relationsMenu = null;
+    els.relationsModal.hidden = false;
+    renderRelations();
+  }
+
+  function closeRelations() {
+    els.relationsModal.hidden = true;
+    state.relationsPersonId = null;
+    state.relationsMenu = null;
+  }
+
+  function renderRelations() {
+    const person = personById(state.relationsPersonId);
+    if (!person) return;
+    const list = relationsOf(person);
+    if (!list.length) {
+      els.relationsList.innerHTML = '<p class="relations-empty">Связей пока нет — нажмите «＋ Новая связь».</p>';
+      return;
+    }
+    els.relationsList.innerHTML = list
+      .map((item, index) => {
+        const rel = item.person;
+        const menuOpen = state.relationsMenu === index;
+        return (
+          '<div class="relations-row" data-relation-index="' + index + '">' +
+            '<button type="button" class="relations-person" data-relation-open="' + attr(rel.id) + '">' +
+              '<span class="relations-avatar' + (rel.sex === 'f' ? ' relations-avatar--f' : '') + '">' + attr(initialsOf(rel)) + '</span>' +
+              '<span class="relations-name">' + attr(nameOf(rel)) + '</span>' +
+            '</button>' +
+            '<span class="relations-kind">' + attr(item.kind) + '</span>' +
+            '<button type="button" class="icon-btn" data-relation-menu="' + index + '" aria-label="Действия">⋮</button>' +
+            (menuOpen
+              ? '<div class="relations-row__menu">' +
+                  '<button type="button" data-relation-unlink="' + index + '">🚫 Удалить связь</button>' +
+                  '<button type="button" class="danger" data-relation-delete="' + attr(rel.id) + '">👤 Удалить эту персону</button>' +
+                  '<button type="button" data-relation-rebuild="' + attr(rel.id) + '">🌿 Перестроить древо от этой персоны</button>' +
+                '</div>'
+              : '') +
+          '</div>'
+        );
+      })
+      .join('');
+  }
+
+  function unlinkRelationAt(index) {
+    const person = personById(state.relationsPersonId);
+    const item = person ? relationsOf(person)[index] : null;
+    if (!person || !item) return;
+    const rel = item.person;
+    if (!canEdit()) {
+      toast('Режим «Только просмотр»');
+      return;
+    }
+    pushHistory();
+    if (item.type === 'parent') {
+      person.parents = (person.parents || []).filter((id) => id !== rel.id);
+      if (person.parentTypes) delete person.parentTypes[rel.id];
+    } else if (item.type === 'child') {
+      rel.parents = (rel.parents || []).filter((id) => id !== person.id);
+      if (rel.parentTypes) delete rel.parentTypes[person.id];
+    } else if (item.type === 'spouse') {
+      person.spouses = (person.spouses || []).filter((id) => id !== rel.id);
+      rel.spouses = (rel.spouses || []).filter((id) => id !== person.id);
+    } else if (item.type === 'sibling') {
+      const shared = (person.parents || []).filter((id) => (rel.parents || []).indexOf(id) !== -1);
+      rel.parents = (rel.parents || []).filter((id) => shared.indexOf(id) === -1);
+    }
+    state.relationsMenu = null;
+    save();
+    render();
+    renderRelations();
+    toast('Связь удалена');
+  }
+
+  /* ── Определение географии ───────────────────────────────────── */
+
+  let geoMapInstance = null;
+  let geoMarker = null;
+  let geoPicked = null;
+
+  async function openGeo(fieldKey, input) {
+    state.geoField = fieldKey;
+    state.geoInput = input;
+    geoPicked = null;
+    els.geoModal.hidden = false;
+    els.geoQuery.value = String(input && input.value || '');
+    els.geoResults.innerHTML = '';
+    try {
+      const L = await loadLeaflet();
+      if (!geoMapInstance) {
+        geoMapInstance = L.map('geoMap', { center: [56.5, 60.6], zoom: 4, zoomControl: true });
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '© OpenStreetMap',
+          maxZoom: 18
+        }).addTo(geoMapInstance);
+        geoMapInstance.on('click', (event) => {
+          geoPicked = { name: '', lat: event.latlng.lat, lon: event.latlng.lng };
+          if (geoMarker) geoMarker.setLatLng(event.latlng);
+          else geoMarker = L.marker(event.latlng).addTo(geoMapInstance);
+          geoPicked.name = event.latlng.lat.toFixed(3) + ', ' + event.latlng.lng.toFixed(3);
+        });
+      }
+      setTimeout(() => geoMapInstance.invalidateSize(), 60);
+      if (els.geoQuery.value.trim()) runGeoSearch();
+    } catch (e) {
+      els.geoResults.innerHTML = '<p class="geo-hint">Карта не загрузилась — можно ввести место вручную.</p>';
+    }
+  }
+
+  function closeGeo() {
+    els.geoModal.hidden = true;
+  }
+
+  async function runGeoSearch() {
+    const query = String(els.geoQuery.value || '').trim();
+    if (query.length < 2) return;
+    els.geoResults.innerHTML = '<p class="geo-hint">Ищу…</p>';
+    let list = [];
+    try {
+      const coords = /^(-?\d+(\.\d+)?)\s*[,; ]\s*(-?\d+(\.\d+)?)$/.exec(query);
+      if (coords) {
+        list = [{ display_name: query, lat: coords[1], lon: coords[3] }];
+      } else {
+        const res = await fetch(
+          'https://nominatim.openstreetmap.org/search?format=json&limit=7&accept-language=ru&q=' + encodeURIComponent(query)
+        );
+        list = res.ok ? await res.json() : [];
+      }
+    } catch (e) {
+      list = [];
+    }
+    if (!list.length) {
+      els.geoResults.innerHTML = '<p class="geo-hint">Ничего не найдено. Попробуйте «город, область» или координаты.</p>';
+      return;
+    }
+    state.geoResults = list;
+    els.geoResults.innerHTML = list
+      .map((item, index) => '<button type="button" class="geo-result" data-geo-index="' + index + '">' + attr(item.display_name) + '</button>')
+      .join('');
+    selectGeoResult(0);
+  }
+
+  function selectGeoResult(index) {
+    const item = (state.geoResults || [])[index];
+    if (!item) return;
+    geoPicked = { name: item.display_name, lat: Number(item.lat), lon: Number(item.lon) };
+    for (const button of els.geoResults.querySelectorAll('.geo-result')) {
+      button.classList.toggle('is-active', Number(button.dataset.geoIndex) === index);
+    }
+    if (geoMapInstance && window.L) {
+      const latlng = [geoPicked.lat, geoPicked.lon];
+      geoMapInstance.setView(latlng, 9);
+      if (geoMarker) geoMarker.setLatLng(latlng);
+      else geoMarker = window.L.marker(latlng).addTo(geoMapInstance);
+    }
+  }
+
+  function pickGeo() {
+    if (!geoPicked) {
+      toast('Найдите место или кликните по карте');
+      return;
+    }
+    const input = state.geoInput;
+    // короткое имя: первые две части адреса
+    const parts = String(geoPicked.name || '').split(',').map((part) => part.trim()).filter(Boolean);
+    const shortName = parts.slice(0, 2).join(', ') || geoPicked.name;
+    if (input) {
+      input.value = shortName;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    // координаты в кэш, чтобы «Места» показали точку
+    try {
+      const cache = geoCache();
+      cache[shortName] = { lat: geoPicked.lat, lon: geoPicked.lon, name: shortName };
+      saveGeoCache(cache);
+    } catch (e) {
+      /* ignore */
+    }
+    closeGeo();
+    toast('Место выбрано');
+  }
+
   /* ── Аккаунт и безопасность ─────────────────────────────────── */
 
   function openAccount() {
@@ -4344,6 +4598,54 @@
 
   const kindLabel = (kind) => EVENT_KINDS[kind] || EVENT_KINDS.other;
 
+  function niceDateFromParts(day, month, year) {
+    const dd = String(day || '').trim();
+    const mm = String(month || '').trim();
+    const yy = String(year || '').trim();
+    if (!yy) return '';
+    if (dd && mm) return String(dd).padStart(2, '0') + '.' + String(mm).padStart(2, '0') + '.' + yy;
+    if (mm) return String(mm).padStart(2, '0') + '.' + yy;
+    return yy;
+  }
+
+  function parseDateParts(text) {
+    const value = String(text || '').replace(/^(ок\.?|до|после)\s*/i, '').trim();
+    const full = /^(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{3,4})$/.exec(value);
+    if (full) return { day: String(Number(full[1])), month: String(Number(full[2])), year: full[3] };
+    const monthOnly = /^(\d{1,2})[.\-/](\d{3,4})$/.exec(value);
+    if (monthOnly) return { day: '', month: String(Number(monthOnly[1])), year: monthOnly[2] };
+    const yearOnly = /^(\d{3,4})$/.exec(value);
+    if (yearOnly) return { day: '', month: '', year: yearOnly[1] };
+    return { day: '', month: '', year: '', text: text || '' };
+  }
+
+  function fillEventMentions(selectedId) {
+    const select = document.getElementById('eventMention');
+    if (!select) return;
+    select.innerHTML =
+      '<option value="">— никто —</option>' +
+      state.family.persons
+        .slice()
+        .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'ru'))
+        .map((person) => '<option value="' + attr(person.id) + '"' + (person.id === selectedId ? ' selected' : '') + '>' + attr(nameOf(person)) + '</option>')
+        .join('');
+  }
+
+  function renderEventMainChip(personId) {
+    const box = document.getElementById('eventMainChip');
+    if (!box) return;
+    const person = personById(personId);
+    if (!person) {
+      box.innerHTML = '<span class="event-main__sub">Главная персона не выбрана</span>';
+      return;
+    }
+    box.innerHTML =
+      '<span class="event-main__avatar' + (person.sex === 'f' ? ' relations-avatar--f' : '') + '">' + attr(initialsOf(person)) + '</span>' +
+      '<span><span class="event-main__sub">Главная персона</span><br>' +
+      '<span class="event-main__name">' + attr(nameOf(person)) + '</span>' +
+      (person.birth ? '<br><span class="event-main__sub">' + attr(person.birth) + '</span>' : '') + '</span>';
+  }
+
   function openEventForm(personId, event) {
     if (!canEdit()) {
       toast('Режим «Только просмотр»: изменения недоступны');
@@ -4356,17 +4658,34 @@
     els.eventForm.reset();
     state.eventPersonId = personId || '';
 
+    const daySelect = document.getElementById('eventDay');
+    if (daySelect && daySelect.options.length <= 1) {
+      let options = '<option value="">—</option>';
+      for (let day = 1; day <= 31; day += 1) options += '<option value="' + day + '">' + day + '</option>';
+      daySelect.innerHTML = options;
+    }
+    fillEventMentions(personId);
+    renderEventMainChip(personId);
+
+    const form = els.eventForm;
     if (event) {
-      els.eventForm.elements.kind.value = event.kind || 'other';
-      els.eventForm.elements.date.value = event.date || '';
-      els.eventForm.elements.place.value = event.place || '';
-      els.eventForm.elements.note.value = event.note || '';
+      form.elements.kind.value = event.kind || 'other';
+      const parts = parseDateParts(event.date || '');
+      form.elements.dateType.value = /^(ок|до|после)/i.test(String(event.date || '')) ? 'about' : 'exact';
+      form.elements.day.value = parts.day || '';
+      form.elements.month.value = parts.month || '';
+      form.elements.year.value = parts.year || '';
+      form.elements.place.value = event.place || '';
+      form.elements.note.value = event.note || '';
+      form.elements.tags.value = (event.tags || []).join(', ');
     } else {
-      els.eventForm.elements.kind.value = 'other';
+      form.elements.kind.value = 'marriage';
+      const birth = personById(personId) ? parseDateParts(personById(personId).birth) : { day: '', month: '', year: '' };
+      if (birth.year) form.elements.year.value = birth.year;
     }
 
     els.eventModal.hidden = false;
-    requestAnimationFrame(() => els.eventForm.elements.kind.focus());
+    requestAnimationFrame(() => form.elements.kind.focus());
   }
 
   function closeEventForm() {
@@ -4377,17 +4696,34 @@
   async function onEventSubmit(event) {
     event.preventDefault();
     const form = els.eventForm;
+    const parts = { day: form.elements.day.value, month: form.elements.month.value, year: form.elements.year.value };
+    let dateText = niceDateFromParts(parts.day, parts.month, parts.year);
+    const dateType = form.elements.dateType.value;
+    if (dateText && dateType === 'about') dateText = 'ок. ' + dateText;
+    if (dateText && dateType === 'before') dateText = 'до ' + dateText;
+    if (dateText && dateType === 'after') dateText = 'после ' + dateText;
+
+    const tags = String(form.elements.tags.value || '')
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean)
+      .slice(0, 10);
+    const mention = form.elements.mention ? form.elements.mention.value : '';
+    const mentions = mention && mention !== state.eventPersonId ? [mention] : [];
+
     const data = {
       id: state.eventEdit ? state.eventEdit.id : null,
-      personId: state.eventPersonId || '',
+      personId: state.eventPersonId || mention || '',
       kind: form.elements.kind.value,
-      date: form.elements.date.value.trim(),
+      date: dateText,
       place: form.elements.place.value.trim(),
-      note: form.elements.note.value.trim()
+      note: form.elements.note.value.trim(),
+      mentions: mentions,
+      tags: tags
     };
 
-    if (!data.date && !data.place && !data.note) {
-      els.eventError.textContent = 'Заполните хотя бы дату, место или заметку.';
+    if (!data.date && !data.place && !data.note && !data.personId) {
+      els.eventError.textContent = 'Заполните дату, место или выберите человека.';
       els.eventError.hidden = false;
       return;
     }
@@ -4397,6 +4733,10 @@
       closeEventForm();
       state.extrasLoaded = false;
       await loadExtras();
+      if (!els.modal.hidden && state.ctx && state.ctx.personId) {
+        renderEditorEvents(personById(state.ctx.personId));
+      }
+      if (state.section === 'timeline' || state.section === 'calendar') renderSection();
       toast('Событие сохранено');
     } catch (error) {
       els.eventError.textContent = error.message;
@@ -6255,10 +6595,22 @@
       }
     });
     els.editorEvents.addEventListener('click', async (event) => {
+      const editBtn = event.target.closest('[data-editor-event-edit]');
+      if (editBtn) {
+        const found = state.events.find((item) => item.id === editBtn.dataset.editorEventEdit);
+        if (found) openEventForm(found.personId, found);
+        return;
+      }
       const del = event.target.closest('[data-editor-event-del]');
       if (!del) return;
       await removeEvent(state.events.find((item) => item.id === del.dataset.editorEventDel));
       renderEditorEvents(personById(state.ctx && state.ctx.personId));
+    });
+    document.getElementById('eventPlaceGeo').addEventListener('click', () => {
+      openGeo('eventPlace', document.getElementById('eventPlace'));
+    });
+    document.getElementById('eventMention').addEventListener('change', (event) => {
+      if (!state.eventPersonId && event.target.value) renderEventMainChip(event.target.value);
     });
     els.modal.addEventListener('input', updateEditorProgress);
     els.modal.addEventListener('change', updateEditorProgress);
@@ -6345,6 +6697,75 @@
       els.accountMenu.hidden = true;
       openAccount();
     });
+    els.relationsModal.addEventListener('click', (event) => {
+      if (event.target.closest('#relationsClose')) {
+        closeRelations();
+        return;
+      }
+      if (event.target.closest('#relationsAdd')) {
+        const personId = state.relationsPersonId;
+        closeRelations();
+        openKin(personId);
+        return;
+      }
+      const openBtn = event.target.closest('[data-relation-open]');
+      if (openBtn) {
+        closeRelations();
+        openPerson(openBtn.dataset.relationOpen);
+        return;
+      }
+      const menuBtn = event.target.closest('[data-relation-menu]');
+      if (menuBtn) {
+        const index = Number(menuBtn.dataset.relationMenu);
+        state.relationsMenu = state.relationsMenu === index ? null : index;
+        renderRelations();
+        return;
+      }
+      const unlinkBtn = event.target.closest('[data-relation-unlink]');
+      if (unlinkBtn) {
+        unlinkRelationAt(Number(unlinkBtn.dataset.relationUnlink));
+        return;
+      }
+      const delBtn = event.target.closest('[data-relation-delete]');
+      if (delBtn) {
+        const personId = state.relationsPersonId;
+        deletePerson(delBtn.dataset.relationDelete);
+        state.relationsMenu = null;
+        renderRelations();
+        if (personId && !personById(personId)) closeRelations();
+        return;
+      }
+      const rebuildBtn = event.target.closest('[data-relation-rebuild]');
+      if (rebuildBtn) {
+        state.rootId = rebuildBtn.dataset.relationRebuild;
+        closeRelations();
+        render({ fit: true });
+        toast('Древо перестроено от персоны');
+      }
+    });
+
+    els.geoSearchBtn.addEventListener('click', runGeoSearch);
+    els.geoQuery.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        runGeoSearch();
+      }
+    });
+    els.geoResults.addEventListener('click', (event) => {
+      const item = event.target.closest('[data-geo-index]');
+      if (item) selectGeoResult(Number(item.dataset.geoIndex));
+    });
+    els.geoPick.addEventListener('click', pickGeo);
+    $('#geoClose').addEventListener('click', closeGeo);
+    els.modal.addEventListener('click', (event) => {
+      const geoBtn = event.target.closest('[data-geo-for]');
+      if (geoBtn) {
+        event.preventDefault();
+        const key = geoBtn.dataset.geoFor;
+        openGeo(key, els.form.elements[key]);
+      }
+    });
+
     $('#accountClose').addEventListener('click', () => { els.accountModal.hidden = true; });
     $('#accountPassSave').addEventListener('click', savePassword);
     $('#accountEmailSave').addEventListener('click', saveEmail);

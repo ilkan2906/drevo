@@ -274,6 +274,8 @@
         deathPlace: row.death_place || '',
         burialPlace: row.burial_place || '',
         note: row.note || '',
+      mentions: Array.isArray(row.mentions) ? row.mentions : [],
+      tags: Array.isArray(row.tags) ? row.tags : [],
         lifeStatus: row.life_status || '',
         locked: !!row.locked,
         bio: row.bio || '',
@@ -636,7 +638,7 @@
     const rows =
       (await request(
         '/rest/v1/events?tree_id=eq.' + encodeURIComponent(treeId) +
-          '&select=id,person_id,kind,date_text,place,note&order=created_at'
+          '&select=id,person_id,kind,date_text,place,note,mentions,tags&order=created_at'
       )) || [];
     return rows.map((row) => ({
       id: row.id,
@@ -656,7 +658,9 @@
       p_kind: event.kind || 'other',
       p_date: event.date || '',
       p_place: event.place || '',
-      p_note: event.note || ''
+      p_note: event.note || '',
+      p_mentions: event.mentions || [],
+      p_tags: event.tags || []
     });
   }
 
